@@ -122,6 +122,9 @@ async def on_business_connection(event: BusinessConnection, bot: Bot, db: Databa
     previous = await db.get_connection(event.id)
     was_enabled = bool(previous and previous["is_enabled"])
     await db.set_connection(event.id, owner.id, event.is_enabled)
+    logger.info(
+        "Подключение %s: enabled=%s, пользователь %s", event.id, event.is_enabled, owner.id
+    )
     if event.is_enabled == was_enabled:
         return
     if event.is_enabled:

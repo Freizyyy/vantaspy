@@ -164,6 +164,10 @@ class Database:
             (connection_id, user_id, int(is_enabled), now, now),
         )
 
+    async def all_connection_ids(self) -> list[str]:
+        rows = await self._fetchall("SELECT connection_id FROM connections")
+        return [row["connection_id"] for row in rows]
+
     async def get_connection(self, connection_id: str) -> aiosqlite.Row | None:
         return await self._fetchone(
             "SELECT * FROM connections WHERE connection_id = ?", (connection_id,)
