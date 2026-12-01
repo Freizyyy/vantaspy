@@ -1,0 +1,466 @@
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any, Sequence
+
+import aiosqlite
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    user_id      INTEGER PRIMARY KEY,
+    username     TEXT,
+    full_name    TEXT NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS connections (
+    connection_id TEXT PRIMARY KEY,
+    user_id       INTEGER NOT NULL,
+    is_enabled    INTEGER NOT NULL DEFAULT 0,
+    connected_at  INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_connections_user ON connections (user_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    connection_id TEXT NOT NULL,
+    chat_id       INTEGER NOT NULL,
+    chat_title    TEXT NOT NULL DEFAULT '',
+    message_id    INTEGER NOT NULL,
+    sender_id     INTEGER NOT NULL,
+    sender_name   TEXT NOT NULL DEFAULT '',
+    sender_username TEXT,
+    text          TEXT,
+    content_type  TEXT NOT NULL DEFAULT 'text',
+    file_id       TEXT,
+    timestamp     INTEGER NOT NULL,
+    edited_at     INTEGER,
+    UNIQUE (connection_id, chat_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_messages_lookup
+    ON messages (connection_id, chat_id, message_id);
+
+CREATE TABLE IF NOT EXISTS user_settings (
+    user_id        INTEGER PRIMARY KEY,
+    notify_deleted INTEGER NOT NULL DEFAULT 1,
+    notify_edited  INTEGER NOT NULL DEFAULT 1,
+    log_own        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS stats (
+    user_id          INTEGER PRIMARY KEY,
+    deletions_caught INTEGER NOT NULL DEFAULT 0,
+    edits_caught     INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+    user_id          INTEGER PRIMARY KEY,
+    trial_started_at INTEGER,
+    expires_at       INTEGER NOT NULL DEFAULT 0,
+    promo_used       INTEGER NOT NULL DEFAULT 0,
+    plan             TEXT NOT NULL DEFAULT 'trial'
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    charge_id  TEXT,
+    stars      INTEGER NOT NULL,
+    days       INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS referrals (
+    invited_id  INTEGER PRIMARY KEY,
+    referrer_id INTEGER NOT NULL,
+    bonus_days  INTEGER NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals (referrer_id);
+"""
+
+SETTING_COLUMNS = ("notify_deleted", "notify_edited", "log_own")
+STAT_COLUMNS = ("deletions_caught", "edits_caught")
+
+
+class Database:
+    def __init__(self, path: Path | str) -> None:
+        self._path = Path(path)
+        self._conn: aiosqlite.Connection | None = None
+
+    @property
+    def conn(self) -> aiosqlite.Connection:
+        if self._conn is None:
+            raise RuntimeError("База данных не инициализирована: вызовите connect()")
+        return self._conn
+
+    async def connect(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = await aiosqlite.connect(self._path)
+        self._conn.row_factory = aiosqlite.Row
+        await self._conn.executescript(SCHEMA)
+        await self._conn.commit()
+
+    async def close(self) -> None:
+        if self._conn is not None:
+            await self._conn.close()
+            self._conn = None
+
+    async def _execute(self, sql: str, params: Sequence[Any] = ()) -> aiosqlite.Cursor:
+        cursor = await self.conn.execute(sql, params)
+        await self.conn.commit()
+        return cursor
+
+    async def _fetchone(self, sql: str, params: Sequence[Any] = ()) -> aiosqlite.Row | None:
+        cursor = await self.conn.execute(sql, params)
+        try:
+            return await cursor.fetchone()
+        finally:
+            await cursor.close()
+
+    async def _fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[aiosqlite.Row]:
+        cursor = await self.conn.execute(sql, params)
+        try:
+            return list(await cursor.fetchall())
+        finally:
+            await cursor.close()
+
+    async def touch_user(self, user_id: int, username: str | None, full_name: str) -> None:
+        now = int(time.time())
+        await self._execute(
+            """
+            INSERT INTO users (user_id, username, full_name, created_at, last_seen_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (user_id) DO UPDATE SET
+                username     = excluded.username,
+                full_name    = excluded.full_name,
+                last_seen_at = excluded.last_seen_at
+            """,
+            (user_id, username, full_name, now, now),
+        )
+        await self._execute(
+            "INSERT OR IGNORE INTO user_settings (user_id) VALUES (?)", (user_id,)
+        )
+        await self._execute("INSERT OR IGNORE INTO stats (user_id) VALUES (?)", (user_id,))
+
+    async def get_user(self, user_id: int) -> aiosqlite.Row | None:
+        return await self._fetchone("SELECT * FROM users WHERE user_id = ?", (user_id,))
+
+    async def set_connection(self, connection_id: str, user_id: int, is_enabled: bool) -> None:
+        now = int(time.time())
+        await self._execute(
+            """
+            INSERT INTO connections
+                (connection_id, user_id, is_enabled, connected_at, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (connection_id) DO UPDATE SET
+                user_id    = excluded.user_id,
+                is_enabled = excluded.is_enabled,
+                updated_at = excluded.updated_at
+            """,
+            (connection_id, user_id, int(is_enabled), now, now),
+        )
+
+    async def get_connection(self, connection_id: str) -> aiosqlite.Row | None:
+        return await self._fetchone(
+            "SELECT * FROM connections WHERE connection_id = ?", (connection_id,)
+        )
+
+    async def is_enabled(self, connection_id: str) -> bool:
+        row = await self._fetchone(
+            "SELECT is_enabled FROM connections WHERE connection_id = ?", (connection_id,)
+        )
+        return bool(row and row["is_enabled"])
+
+    async def active_connections(self, user_id: int) -> int:
+        row = await self._fetchone(
+            "SELECT COUNT(*) AS total FROM connections WHERE user_id = ? AND is_enabled = 1",
+            (user_id,),
+        )
+        return int(row["total"]) if row else 0
+
+    async def save_message(
+        self,
+        *,
+        connection_id: str,
+        chat_id: int,
+        chat_title: str,
+        message_id: int,
+        sender_id: int,
+        sender_name: str,
+        sender_username: str | None,
+        text: str | None,
+        content_type: str,
+        file_id: str | None,
+        timestamp: int,
+    ) -> None:
+        await self._execute(
+            """
+            INSERT INTO messages (
+                connection_id, chat_id, chat_title, message_id, sender_id,
+                sender_name, sender_username, text, content_type, file_id, timestamp
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (connection_id, chat_id, message_id) DO UPDATE SET
+                chat_title      = excluded.chat_title,
+                sender_id       = excluded.sender_id,
+                sender_name     = excluded.sender_name,
+                sender_username = excluded.sender_username,
+                text            = excluded.text,
+                content_type    = excluded.content_type,
+                file_id         = excluded.file_id,
+                timestamp       = excluded.timestamp
+            """,
+            (
+                connection_id,
+                chat_id,
+                chat_title,
+                message_id,
+                sender_id,
+                sender_name,
+                sender_username,
+                text,
+                content_type,
+                file_id,
+                timestamp,
+            ),
+        )
+
+    async def get_message(
+        self, connection_id: str, chat_id: int, message_id: int
+    ) -> aiosqlite.Row | None:
+        return await self._fetchone(
+            """
+            SELECT * FROM messages
+            WHERE connection_id = ? AND chat_id = ? AND message_id = ?
+            """,
+            (connection_id, chat_id, message_id),
+        )
+
+    async def get_messages(
+        self, connection_id: str, chat_id: int, message_ids: Sequence[int]
+    ) -> list[aiosqlite.Row]:
+        if not message_ids:
+            return []
+        placeholders = ", ".join("?" for _ in message_ids)
+        rows = await self._fetchall(
+            f"""
+            SELECT * FROM messages
+            WHERE connection_id = ? AND chat_id = ? AND message_id IN ({placeholders})
+            ORDER BY message_id
+            """,
+            (connection_id, chat_id, *message_ids),
+        )
+        return rows
+
+    async def update_message(
+        self,
+        connection_id: str,
+        chat_id: int,
+        message_id: int,
+        *,
+        text: str | None,
+        content_type: str | None = None,
+        file_id: str | None = None,
+        edited_at: int | None = None,
+    ) -> None:
+        await self._execute(
+            """
+            UPDATE messages SET
+                text         = ?,
+                content_type = COALESCE(?, content_type),
+                file_id      = COALESCE(?, file_id),
+                edited_at    = ?
+            WHERE connection_id = ? AND chat_id = ? AND message_id = ?
+            """,
+            (text, content_type, file_id, edited_at, connection_id, chat_id, message_id),
+        )
+
+    async def count_messages(self, user_id: int) -> int:
+        row = await self._fetchone(
+            """
+            SELECT COUNT(*) AS total FROM messages m
+            JOIN connections c ON c.connection_id = m.connection_id
+            WHERE c.user_id = ?
+            """,
+            (user_id,),
+        )
+        return int(row["total"]) if row else 0
+
+    async def get_settings(self, user_id: int) -> aiosqlite.Row:
+        await self._execute(
+            "INSERT OR IGNORE INTO user_settings (user_id) VALUES (?)", (user_id,)
+        )
+        row = await self._fetchone(
+            "SELECT * FROM user_settings WHERE user_id = ?", (user_id,)
+        )
+        if row is None:
+            raise RuntimeError("Не удалось создать настройки пользователя")
+        return row
+
+    async def toggle_setting(self, user_id: int, column: str) -> bool:
+        if column not in SETTING_COLUMNS:
+            raise ValueError(f"Неизвестная настройка: {column}")
+        await self.get_settings(user_id)
+        await self._execute(
+            f"UPDATE user_settings SET {column} = 1 - {column} WHERE user_id = ?",
+            (user_id,),
+        )
+        row = await self._fetchone(
+            f"SELECT {column} AS value FROM user_settings WHERE user_id = ?", (user_id,)
+        )
+        return bool(row and row["value"])
+
+    async def increment_stat(self, user_id: int, column: str, amount: int = 1) -> None:
+        if column not in STAT_COLUMNS:
+            raise ValueError(f"Неизвестный счётчик: {column}")
+        await self._execute("INSERT OR IGNORE INTO stats (user_id) VALUES (?)", (user_id,))
+        await self._execute(
+            f"UPDATE stats SET {column} = {column} + ? WHERE user_id = ?",
+            (amount, user_id),
+        )
+
+    async def get_stats(self, user_id: int) -> dict[str, int]:
+        row = await self._fetchone("SELECT * FROM stats WHERE user_id = ?", (user_id,))
+        return {
+            "saved": await self.count_messages(user_id),
+            "deleted": int(row["deletions_caught"]) if row else 0,
+            "edited": int(row["edits_caught"]) if row else 0,
+            "connections": await self.active_connections(user_id),
+        }
+
+    async def clear_history(self, user_id: int) -> int:
+        cursor = await self._execute(
+            """
+            DELETE FROM messages
+            WHERE connection_id IN (
+                SELECT connection_id FROM connections WHERE user_id = ?
+            )
+            """,
+            (user_id,),
+        )
+        removed = cursor.rowcount
+        await cursor.close()
+        await self._execute(
+            "UPDATE stats SET deletions_caught = 0, edits_caught = 0 WHERE user_id = ?",
+            (user_id,),
+        )
+        return max(removed, 0)
+
+    async def ensure_subscription(self, user_id: int, trial_days: int) -> None:
+        now = int(time.time())
+        await self._execute(
+            """
+            INSERT OR IGNORE INTO subscriptions (user_id, trial_started_at, expires_at)
+            VALUES (?, ?, ?)
+            """,
+            (user_id, now, now + trial_days * 86400),
+        )
+
+    async def subscription_info(self, user_id: int) -> dict[str, int | bool]:
+        row = await self._fetchone(
+            "SELECT * FROM subscriptions WHERE user_id = ?", (user_id,)
+        )
+        now = int(time.time())
+        expires_at = int(row["expires_at"]) if row else 0
+        return {
+            "active": expires_at > now,
+            "expires_at": expires_at,
+            "promo_used": bool(row and row["promo_used"]),
+            "plan": str(row["plan"]) if row else "trial",
+            "days_left": max(0, (expires_at - now + 86399) // 86400),
+        }
+
+    async def has_active_subscription(self, user_id: int) -> bool:
+        row = await self._fetchone(
+            "SELECT expires_at FROM subscriptions WHERE user_id = ?", (user_id,)
+        )
+        return bool(row and int(row["expires_at"]) > time.time())
+
+    async def extend_subscription(
+        self, user_id: int, days: int, plan: str = "paid"
+    ) -> int:
+        row = await self._fetchone(
+            "SELECT expires_at FROM subscriptions WHERE user_id = ?", (user_id,)
+        )
+        now = int(time.time())
+        base = max(now, int(row["expires_at"]) if row else 0)
+        expires_at = base + days * 86400
+        await self._execute(
+            """
+            INSERT INTO subscriptions (user_id, expires_at, plan) VALUES (?, ?, ?)
+            ON CONFLICT (user_id) DO UPDATE SET
+                expires_at = excluded.expires_at,
+                plan       = CASE
+                    WHEN subscriptions.plan = 'paid' AND excluded.plan = 'promo'
+                        THEN subscriptions.plan
+                    ELSE excluded.plan
+                END
+            """,
+            (user_id, expires_at, plan),
+        )
+        return expires_at
+
+    async def use_promo(self, user_id: int, days: int) -> int | None:
+        row = await self._fetchone(
+            "SELECT promo_used FROM subscriptions WHERE user_id = ?", (user_id,)
+        )
+        if row and row["promo_used"]:
+            return None
+        await self._execute(
+            "INSERT OR IGNORE INTO subscriptions (user_id) VALUES (?)", (user_id,)
+        )
+        await self._execute(
+            "UPDATE subscriptions SET promo_used = 1 WHERE user_id = ?", (user_id,)
+        )
+        return await self.extend_subscription(user_id, days, plan="promo")
+
+    async def add_days(self, user_id: int, days: int) -> int:
+        row = await self._fetchone(
+            "SELECT expires_at FROM subscriptions WHERE user_id = ?", (user_id,)
+        )
+        now = int(time.time())
+        base = max(now, int(row["expires_at"]) if row else 0)
+        expires_at = base + days * 86400
+        await self._execute(
+            "INSERT OR IGNORE INTO subscriptions (user_id) VALUES (?)", (user_id,)
+        )
+        await self._execute(
+            "UPDATE subscriptions SET expires_at = ? WHERE user_id = ?",
+            (expires_at, user_id),
+        )
+        return expires_at
+
+    async def register_referral(
+        self, invited_id: int, referrer_id: int, bonus_days: int
+    ) -> bool:
+        cursor = await self._execute(
+            """
+            INSERT OR IGNORE INTO referrals (invited_id, referrer_id, bonus_days, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (invited_id, referrer_id, bonus_days, int(time.time())),
+        )
+        created = cursor.rowcount > 0
+        await cursor.close()
+        return created
+
+    async def count_referrals(self, user_id: int) -> int:
+        row = await self._fetchone(
+            "SELECT COUNT(*) AS total FROM referrals WHERE referrer_id = ?", (user_id,)
+        )
+        return int(row["total"]) if row else 0
+
+    async def add_payment(
+        self, user_id: int, charge_id: str | None, stars: int, days: int
+    ) -> None:
+        await self._execute(
+            """
+            INSERT INTO payments (user_id, charge_id, stars, days, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (user_id, charge_id, stars, days, int(time.time())),
+        )

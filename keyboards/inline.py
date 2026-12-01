@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+from typing import Any, Mapping
+
+from aiogram.types import CopyTextButton, InlineKeyboardMarkup
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+
+def _toggle(label: str, enabled: bool) -> str:
+    return f"{label} — {'✅' if enabled else '🚫'}"
+
+
+def main_menu(connected: bool) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="🔗 Подключение" if connected else "🔌 Подключить бота",
+        callback_data="menu:connect",
+    )
+    builder.button(text="⚙️ Настройки", callback_data="menu:settings")
+    builder.button(text="📊 Статистика", callback_data="menu:stats")
+    builder.button(text="💎 Подписка", callback_data="menu:subscription")
+    builder.button(text="🎁 Пригласить друга", callback_data="menu:invite")
+    builder.button(text="❓ Помощь", callback_data="menu:faq")
+    builder.adjust(1, 2, 2, 1)
+    return builder.as_markup()
+
+
+def subscription_menu(
+    active: bool,
+    price_stars: int,
+    subscription_days: int,
+) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text=(
+            f"⭐ Продлить на {subscription_days} дней"
+            if active
+            else f"⭐ Оплатить {price_stars} звёзд"
+        ),
+        callback_data="sub:pay",
+    )
+    builder.button(text="« В меню", callback_data="menu:main")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def invite_menu(link: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="📋 Скопировать ссылку",
+        copy_text=CopyTextButton(text=link),
+    )
+    builder.button(text="« В меню", callback_data="menu:main")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def connect_menu(username: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text=f"📋 Скопировать @{username}",
+        copy_text=CopyTextButton(text=f"@{username}"),
+    )
+    builder.button(text="« В меню", callback_data="menu:main")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def settings_menu(settings: Mapping[str, Any]) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text=_toggle("🗑 Удаления", settings["notify_deleted"]),
+        callback_data="settings:toggle:notify_deleted",
+    )
+    builder.button(
+        text=_toggle("✏️ Правки", settings["notify_edited"]),
+        callback_data="settings:toggle:notify_edited",
+    )
+    builder.button(
+        text=_toggle("👤 Мои сообщения", settings["log_own"]),
+        callback_data="settings:toggle:log_own",
+    )
+    builder.button(text="🧹 Очистить историю", callback_data="settings:clear")
+    builder.button(text="« В меню", callback_data="menu:main")
+    builder.adjust(1, 1, 1, 1, 1)
+    return builder.as_markup()
+
+
+def clear_confirm_menu() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🗑 Да, удалить всё", callback_data="settings:clear:confirm")
+    builder.button(text="« Отмена", callback_data="menu:settings")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def faq_menu(support_username: str = "") -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    if support_username:
+        builder.button(text="💬 Поддержка", url=f"https://t.me/{support_username}")
+    builder.button(text="« В меню", callback_data="menu:main")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def back_menu(callback_data: str = "menu:main") -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="« Назад", callback_data=callback_data)
+    return builder.as_markup()
