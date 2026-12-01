@@ -40,6 +40,7 @@ fi
 cd "$APP_DIR"
 mkdir -p "$APP_DIR/data"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+git config --global --add safe.directory "$APP_DIR"
 
 sudo -u "$APP_USER" python3 -m venv .venv
 sudo -u "$APP_USER" .venv/bin/pip install --quiet --upgrade pip
