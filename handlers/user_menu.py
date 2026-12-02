@@ -11,7 +11,7 @@ from config import Settings
 from database.db import Database
 from keyboards import inline
 from utils import formatting as fmt
-from utils.ui import CONNECT_PHOTO, render, render_photo
+from utils.ui import CONNECT_PHOTO, SETTINGS_PHOTO, render, render_photo
 
 router = Router(name="user_menu")
 
@@ -132,11 +132,12 @@ async def show_invite(
 @router.callback_query(F.data == "menu:settings")
 async def show_settings(callback: CallbackQuery, db: Database) -> None:
     settings = await db.get_settings(callback.from_user.id)
-    await render(
-        callback,
-        fmt.settings_text(settings),
-        inline.settings_menu(settings),
-    )
+    text = fmt.settings_text(settings)
+    markup = inline.settings_menu(settings)
+    if SETTINGS_PHOTO.exists():
+        await render_photo(callback, SETTINGS_PHOTO, text, markup)
+    else:
+        await render(callback, text, markup)
 
 
 @router.callback_query(F.data == "menu:stats")
@@ -170,11 +171,12 @@ async def toggle_setting(callback: CallbackQuery, db: Database) -> None:
     user_id = callback.from_user.id
     enabled = await db.toggle_setting(user_id, column)
     settings = await db.get_settings(user_id)
-    await render(
-        callback,
-        fmt.settings_text(settings),
-        inline.settings_menu(settings),
-    )
+    text = fmt.settings_text(settings)
+    markup = inline.settings_menu(settings)
+    if SETTINGS_PHOTO.exists():
+        await render_photo(callback, SETTINGS_PHOTO, text, markup)
+    else:
+        await render(callback, text, markup)
     await callback.answer(
         f"{TOGGLE_LABELS[column]}: {'включено' if enabled else 'выключено'}"
     )

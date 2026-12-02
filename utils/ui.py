@@ -6,6 +6,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardMarkup
 
 CONNECT_PHOTO = Path(__file__).resolve().parent.parent / "assets" / "connect-guide.jpg"
+SETTINGS_PHOTO = Path(__file__).resolve().parent.parent / "assets" / "settings-guide.jpg"
 
 
 async def render(
@@ -40,6 +41,15 @@ async def render_photo(
     if message is None:
         await callback.answer()
         return
+    if message.photo:
+        try:
+            await message.edit_caption(caption=caption, reply_markup=markup)
+            await callback.answer()
+            return
+        except TelegramBadRequest as error:
+            if "message is not modified" in str(error).lower():
+                await callback.answer()
+                return
     await message.answer_photo(
         FSInputFile(photo), caption=caption, reply_markup=markup
     )
