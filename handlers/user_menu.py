@@ -11,7 +11,13 @@ from config import Settings
 from database.db import Database
 from keyboards import inline
 from utils import formatting as fmt
-from utils.ui import CONNECT_PHOTO, SETTINGS_PHOTO, render, render_photo
+from utils.ui import (
+    CONNECT_PHOTO,
+    SETTINGS_PHOTO,
+    STATS_PHOTO,
+    render,
+    render_photo,
+)
 
 router = Router(name="user_menu")
 
@@ -143,7 +149,12 @@ async def show_settings(callback: CallbackQuery, db: Database) -> None:
 @router.callback_query(F.data == "menu:stats")
 async def show_stats(callback: CallbackQuery, db: Database) -> None:
     stats = await db.get_stats(callback.from_user.id)
-    await render(callback, fmt.stats_text(stats), inline.back_menu())
+    text = fmt.stats_text(stats)
+    markup = inline.back_menu()
+    if STATS_PHOTO.exists():
+        await render_photo(callback, STATS_PHOTO, text, markup)
+    else:
+        await render(callback, text, markup)
 
 
 @router.callback_query(F.data == "menu:faq")
