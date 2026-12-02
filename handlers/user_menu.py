@@ -11,7 +11,7 @@ from config import Settings
 from database.db import Database
 from keyboards import inline
 from utils import formatting as fmt
-from utils.ui import render
+from utils.ui import CONNECT_PHOTO, render, render_photo
 
 router = Router(name="user_menu")
 
@@ -108,11 +108,12 @@ async def show_connect(
     callback: CallbackQuery, db: Database, bot_username: str
 ) -> None:
     connected = await db.active_connections(callback.from_user.id) > 0
-    await render(
-        callback,
-        fmt.connect_text(bot_username, connected),
-        inline.connect_menu(bot_username),
-    )
+    text = fmt.connect_text(bot_username, connected)
+    markup = inline.connect_menu(bot_username)
+    if CONNECT_PHOTO.exists():
+        await render_photo(callback, CONNECT_PHOTO, text, markup)
+    else:
+        await render(callback, text, markup)
 
 
 @router.callback_query(F.data == "menu:invite")

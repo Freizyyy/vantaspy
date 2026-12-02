@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from config import get_settings
 from database.db import Database
 from handlers import business, subscription, user_menu
+from utils import reminders
 
 logger = logging.getLogger("bot")
 
@@ -56,6 +57,9 @@ async def main() -> None:
     dp.include_router(business.router)
 
     logger.info("Бот @%s запущен", me.username)
+    reminder_task = asyncio.create_task(
+        reminders.reminders_loop(bot, db, settings, dp["tz"])
+    )
     try:
         await bot.delete_webhook(drop_pending_updates=False)
         await dp.start_polling(
@@ -63,6 +67,11 @@ async def main() -> None:
             allowed_updates=dp.resolve_used_update_types(),
         )
     finally:
+        reminder_task.cancel()
+        try:
+            await reminder_task
+        except asyncio.CancelledError:
+            pass
         await db.close()
         await bot.session.close()
         logger.info("Бот остановлен")

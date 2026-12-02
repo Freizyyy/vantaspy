@@ -80,6 +80,14 @@ CREATE TABLE IF NOT EXISTS referrals (
     created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals (referrer_id);
+
+CREATE TABLE IF NOT EXISTS subscription_reminders (
+    user_id    INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    sent_at    INTEGER NOT NULL,
+    UNIQUE (user_id, kind, expires_at)
+);
 """
 
 SETTING_COLUMNS = ("notify_deleted", "notify_edited", "log_own")
@@ -467,4 +475,54 @@ class Database:
             VALUES (?, ?, ?, ?, ?)
             """,
             (user_id, charge_id, stars, days, int(time.time())),
+        )
+
+    async def expiring_subscriptions(self, within_days: int) -> list[aiosqlite.Row]:
+        now = int(time.time())
+        return await self._fetchall(
+            """
+            SELECT s.user_id, s.expires_at
+            FROM subscriptions s
+            WHERE s.expires_at > ?
+              AND s.expires_at <= ?
+              AND EXISTS (SELECT 1 FROM connections c WHERE c.user_id = s.user_id)
+              AND NOT EXISTS (
+                  SELECT 1 FROM subscription_reminders r
+                  WHERE r.user_id = s.user_id
+                    AND r.kind = 'expiring'
+                    AND r.expires_at = s.expires_at
+              )
+            ORDER BY s.expires_at
+            """,
+            (now, now + within_days * 86400),
+        )
+
+    async def expired_subscriptions(self) -> list[aiosqlite.Row]:
+        now = int(time.time())
+        return await self._fetchall(
+            """
+            SELECT s.user_id, s.expires_at
+            FROM subscriptions s
+            WHERE s.expires_at > 0
+              AND s.expires_at <= ?
+              AND EXISTS (SELECT 1 FROM connections c WHERE c.user_id = s.user_id)
+              AND NOT EXISTS (
+                  SELECT 1 FROM subscription_reminders r
+                  WHERE r.user_id = s.user_id
+                    AND r.kind = 'expired'
+                    AND r.expires_at = s.expires_at
+              )
+            ORDER BY s.expires_at
+            """,
+            (now,),
+        )
+
+    async def mark_reminder(self, user_id: int, kind: str, expires_at: int) -> None:
+        await self._execute(
+            """
+            INSERT OR IGNORE INTO subscription_reminders
+                (user_id, kind, expires_at, sent_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (user_id, kind, expires_at, int(time.time())),
         )

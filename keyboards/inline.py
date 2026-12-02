@@ -55,6 +55,14 @@ def invite_menu(link: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
+def reminder_menu(price_stars: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text=f"⭐ Продлить — {price_stars} звёзд", callback_data="sub:pay")
+    builder.button(text="💎 Подробнее", callback_data="menu:subscription")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
 def connect_menu(username: str) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(

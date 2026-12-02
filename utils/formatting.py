@@ -299,6 +299,37 @@ def payment_success_text(expires_at: int, tz: tzinfo) -> str:
     )
 
 
+def reminder_expiring_text(
+    days_left: int, expires_at: int, tz: tzinfo, price_stars: int, subscription_days: int
+) -> str:
+    until = datetime.fromtimestamp(expires_at, tz).strftime("%d.%m.%Y")
+    day_word = "день" if days_left == 1 else "дня" if days_left < 5 else "дней"
+    return (
+        "⏳ <b>Подписка заканчивается</b>\n"
+        "\n"
+        f"Осталось {days_left} {day_word} — до <b>{until}</b>.\n"
+        "После этого уведомления об удалённых и изменённых сообщениях "
+        "перестанут приходить.\n"
+        "\n"
+        f"<blockquote>⭐ Продлить: {price_stars} звёзд — {subscription_days} дней. "
+        "Подключения и настройки сохранятся.</blockquote>"
+    )
+
+
+def reminder_expired_text(
+    expires_at: int, tz: tzinfo, price_stars: int, subscription_days: int
+) -> str:
+    until = datetime.fromtimestamp(expires_at, tz).strftime("%d.%m.%Y")
+    return (
+        "🔒 <b>Подписка закончилась</b>\n"
+        "\n"
+        f"Уведомления приостановлены с {until}. Подключения и настройки сохранены — "
+        "после оплаты слежка продолжится сразу.\n"
+        "\n"
+        f"<blockquote>⭐ Вернуть за {price_stars} звёзд — {subscription_days} дней.</blockquote>"
+    )
+
+
 def invite_text(link: str, invited: int, days: int) -> str:
     return (
         "🎁 <b>Пригласите друга</b>\n"
