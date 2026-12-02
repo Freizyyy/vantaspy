@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     )
 
     bot_token: str = Field(min_length=10)
-    support_username: str = ""
+    support_username: str = "VantaSpyHelper"
     db_path: Path = Path("data/sentry.db")
     timezone: str = "UTC"
     log_level: str = "INFO"

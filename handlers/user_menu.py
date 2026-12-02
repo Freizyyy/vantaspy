@@ -13,6 +13,7 @@ from keyboards import inline
 from utils import formatting as fmt
 from utils.ui import (
     CONNECT_PHOTO,
+    FAQ_PHOTO,
     SETTINGS_PHOTO,
     STATS_PHOTO,
     render,
@@ -161,16 +162,18 @@ async def show_stats(callback: CallbackQuery, db: Database) -> None:
 async def show_faq(
     callback: CallbackQuery, support_username: str, config: Settings
 ) -> None:
-    await render(
-        callback,
-        fmt.faq_text(
-            support_username,
-            config.price_stars,
-            config.subscription_days,
-            config.trial_days,
-        ),
-        inline.faq_menu(support_username),
+    support = support_username or "VantaSpyHelper"
+    text = fmt.faq_text(
+        support,
+        config.price_stars,
+        config.subscription_days,
+        config.trial_days,
     )
+    markup = inline.faq_menu(support)
+    if FAQ_PHOTO.exists():
+        await render_photo(callback, FAQ_PHOTO, text, markup)
+    else:
+        await render(callback, text, markup)
 
 
 @router.callback_query(F.data.startswith("settings:toggle:"))

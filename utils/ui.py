@@ -8,6 +8,7 @@ from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardMarkup
 CONNECT_PHOTO = Path(__file__).resolve().parent.parent / "assets" / "connect-guide.jpg"
 SETTINGS_PHOTO = Path(__file__).resolve().parent.parent / "assets" / "settings-guide.jpg"
 STATS_PHOTO = Path(__file__).resolve().parent.parent / "assets" / "stats-guide.jpg"
+FAQ_PHOTO = Path(__file__).resolve().parent.parent / "assets" / "faq-guide.jpg"
 
 
 async def render(

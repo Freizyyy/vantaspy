@@ -20,7 +20,7 @@ def main_menu(connected: bool) -> InlineKeyboardMarkup:
     builder.button(text="📊 Статистика", callback_data="menu:stats")
     builder.button(text="💎 Подписка", callback_data="menu:subscription")
     builder.button(text="🎁 Пригласить друга", callback_data="menu:invite")
-    builder.button(text="❓ Помощь", callback_data="menu:faq")
+    builder.button(text="🛡️ FAQ и безопасность", callback_data="menu:faq")
     builder.adjust(1, 2, 2, 1)
     return builder.as_markup()
 
