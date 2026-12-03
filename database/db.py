@@ -114,6 +114,13 @@ CREATE TABLE IF NOT EXISTS subscription_reminders (
     UNIQUE (user_id, kind, expires_at)
 );
 
+CREATE TABLE IF NOT EXISTS promo_uses (
+    code    TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    used_at INTEGER NOT NULL,
+    UNIQUE (code, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS bot_meta (
     key   TEXT PRIMARY KEY,
     value TEXT
@@ -675,9 +682,9 @@ class Database:
         if row is None:
             return "invalid", None
         used = await self._fetchone(
-            "SELECT promo_used FROM subscriptions WHERE user_id = ?", (user_id,)
+            "SELECT 1 FROM promo_uses WHERE code = ? AND user_id = ?", (code, user_id)
         )
-        if used and used["promo_used"]:
+        if used:
             return "used", None
         cursor = await self._execute(
             """
@@ -688,6 +695,10 @@ class Database:
         )
         if cursor.rowcount == 0:
             return "exhausted", None
+        await self._execute(
+            "INSERT OR IGNORE INTO promo_uses (code, user_id, used_at) VALUES (?, ?, ?)",
+            (code, user_id, now),
+        )
         await self._execute(
             "INSERT OR IGNORE INTO subscriptions (user_id) VALUES (?)", (user_id,)
         )
