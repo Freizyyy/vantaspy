@@ -56,7 +56,7 @@ def subscription_menu(
     active: bool,
     price_stars: int,
     subscription_days: int,
-    card_price: str | None = None,
+    card_prices: list[tuple[str, str]] | None = None,
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(
@@ -67,10 +67,10 @@ def subscription_menu(
         ),
         callback_data="sub:pay",
     )
-    if card_price:
+    for code, label in card_prices:
         builder.button(
-            text=f"💳 Картой или СБП — {card_price}",
-            callback_data="sub:card",
+            text=f"💳 Картой или СБП — {label}",
+            callback_data=f"sub:card:{code}",
         )
     builder.button(text="« В меню", callback_data="menu:main")
     builder.adjust(1)

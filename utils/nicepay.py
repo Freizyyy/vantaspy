@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import secrets
+import time
 from typing import Any
 
 import aiohttp
@@ -10,6 +12,7 @@ from config import Settings
 logger = logging.getLogger(__name__)
 
 TIMEOUT = aiohttp.ClientTimeout(total=15)
+MIN_AMOUNTS = {"RUB": 250.0, "USD": 10.0}
 PAID_VALUES = {
     "paid",
     "success",
@@ -17,9 +20,6 @@ PAID_VALUES = {
     "completed",
     "complete",
     "done",
-    "1",
-    "true",
-    "yes",
 }
 
 
@@ -28,38 +28,39 @@ class NicePayError(RuntimeError):
 
 
 def new_order_id(user_id: int) -> str:
-    import secrets
-    import time
-
     return f"vsp{user_id}-{int(time.time())}-{secrets.token_hex(3)}"
 
 
-def _is_paid_value(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    return str(value).strip().lower() in PAID_VALUES
+def _session(session: aiohttp.ClientSession | None) -> aiohttp.ClientSession:
+    return session or aiohttp.ClientSession(timeout=TIMEOUT, trust_env=True)
+
+
+def min_amount_note(currency: str) -> str:
+    minimum = MIN_AMOUNTS.get(currency.upper())
+    if minimum is None:
+        return ""
+    text = f"{minimum:.0f}" if minimum.is_integer() else f"{minimum:.2f}"
+    return text.replace(".", ",") + (" ₽" if currency.upper() == "RUB" else " $")
+
+
+def amount_allowed(currency: str, amount: float) -> bool:
+    minimum = MIN_AMOUNTS.get(currency.upper())
+    return minimum is None or amount >= minimum
 
 
 def extract_paid(payload: Any) -> bool | None:
-    if isinstance(payload, dict):
-        for key in ("status", "state", "payment_status", "paid", "success"):
-            if key in payload:
-                value = payload[key]
-                if key == "paid" and isinstance(value, (bool, int)):
-                    return bool(value)
-                if _is_paid_value(value):
-                    return True
-                if isinstance(value, str) and value.strip():
-                    return False
-        for value in payload.values():
-            found = extract_paid(value)
-            if found is not None:
-                return found
-    elif isinstance(payload, list):
-        for item in payload:
-            found = extract_paid(item)
-            if found is not None:
-                return found
+    if not isinstance(payload, dict):
+        return None
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        data = payload
+    for key in ("result", "payment_status", "state", "status"):
+        if key in data:
+            value = str(data[key]).strip().lower()
+            if value in PAID_VALUES:
+                return True
+            if value:
+                return False
     return None
 
 
@@ -68,17 +69,9 @@ def _extract_link(payload: dict[str, Any]) -> str | None:
         value = payload.get(key)
         if isinstance(value, str) and value.startswith("http"):
             return value
-    for value in payload.values():
-        if isinstance(value, dict):
-            link = _extract_link(value)
-            if link:
-                return link
-    if isinstance(payload.get("data"), list):
-        for item in payload["data"]:
-            if isinstance(item, dict):
-                link = _extract_link(item)
-                if link:
-                    return link
+    data = payload.get("data")
+    if isinstance(data, dict):
+        return _extract_link(data)
     return None
 
 
@@ -86,19 +79,25 @@ async def create_payment(
     config: Settings,
     order_id: str,
     customer: int,
+    amount: float,
+    currency: str,
     session: aiohttp.ClientSession | None = None,
-) -> str:
+) -> tuple[str, str]:
+    if not amount_allowed(currency, amount):
+        raise NicePayError(
+            f"Сумма ниже минимума NicePay: нужно от {min_amount_note(currency)}"
+        )
     url = f"{config.nicepay_api_base.rstrip('/')}/public/api/payment"
     body = {
         "merchant_id": config.nicepay_merchant_id,
         "secret": config.nicepay_secret,
         "order_id": order_id,
         "customer": str(customer),
-        "amount": f"{config.nicepay_amount:.2f}",
-        "currency": config.nicepay_currency,
+        "amount": str(int(round(amount * 100))),
+        "currency": currency.upper(),
     }
-    own_session = session is None
-    session = session or aiohttp.ClientSession(timeout=TIMEOUT)
+    own = session is None
+    session = _session(session)
     try:
         async with session.post(url, json=body) as response:
             text = await response.text()
@@ -109,34 +108,51 @@ async def create_payment(
             except Exception as error:
                 raise NicePayError(f"Некорректный ответ: {text[:300]}") from error
     finally:
-        if own_session:
+        if own:
             await session.close()
-    link = _extract_link(payload) if isinstance(payload, dict) else None
-    if not link:
-        raise NicePayError(f"В ответе нет ссылки на оплату: {str(payload)[:300]}")
-    return link
+    if not isinstance(payload, dict) or payload.get("status") == "error":
+        message = ""
+        if isinstance(payload, dict):
+            data = payload.get("data")
+            if isinstance(data, dict):
+                message = str(data.get("message", ""))
+            else:
+                message = str(data or "")
+        raise NicePayError(message or f"Ошибка ответа: {str(payload)[:300]}")
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    link = _extract_link(payload)
+    payment_id = data.get("payment_id") or data.get("id")
+    if not link or not payment_id:
+        raise NicePayError(f"В ответе нет ссылки или payment_id: {str(payload)[:300]}")
+    return link, str(payment_id)
 
 
 async def check_payment(
     config: Settings,
-    order_id: str,
+    payment_id: str,
     session: aiohttp.ClientSession | None = None,
 ) -> bool | None:
-    if not config.nicepay_status_url:
-        return None
-    url = config.nicepay_status_url.format(order_id=order_id)
-    own_session = session is None
-    session = session or aiohttp.ClientSession(timeout=TIMEOUT)
+    url = f"{config.nicepay_api_base.rstrip('/')}/public/api/paymentInfo"
+    body = {
+        "merchant_id": config.nicepay_merchant_id,
+        "secret": config.nicepay_secret,
+        "payment": payment_id,
+    }
+    own = session is None
+    session = _session(session)
     try:
-        async with session.get(url) as response:
+        async with session.post(url, json=body) as response:
             if response.status >= 400:
-                logger.warning("NicePay status HTTP %s", response.status)
+                logger.warning("NicePay paymentInfo HTTP %s", response.status)
                 return None
             payload = await response.json(content_type=None)
     except (aiohttp.ClientError, ValueError) as error:
-        logger.warning("NicePay status check failed: %s", error)
+        logger.warning("NicePay paymentInfo failed: %s", error)
         return None
     finally:
-        if own_session:
+        if own:
             await session.close()
+    if not isinstance(payload, dict) or payload.get("status") == "error":
+        logger.warning("NicePay paymentInfo error: %s", str(payload)[:200])
+        return None
     return extract_paid(payload)

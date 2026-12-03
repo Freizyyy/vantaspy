@@ -34,7 +34,9 @@ async def _subscription_view(
             bool(info["active"]),
             config.price_stars,
             config.subscription_days,
-            config.card_price_label if config.nicepay_enabled else None,
+            [(code, label) for code, _, label in config.card_prices]
+            if config.nicepay_enabled
+            else None,
         ),
     )
 
@@ -66,34 +68,46 @@ async def pay(callback: CallbackQuery, bot: Bot, config: Settings) -> None:
     await callback.answer()
 
 
-@router.callback_query(F.data == "sub:card")
+@router.callback_query(F.data.startswith("sub:card"))
 async def pay_by_card(callback: CallbackQuery, db: Database, config: Settings) -> None:
     if not config.nicepay_enabled:
         await callback.answer("Оплата картой пока не подключена", show_alert=True)
         return
+    parts = callback.data.split(":")
+    code = parts[2] if len(parts) > 2 else "rub"
+    price = config.card_price(code)
+    if price is None:
+        await callback.answer("Этот способ оплаты недоступен", show_alert=True)
+        return
+    currency, amount, label = price
     user_id = callback.from_user.id
     order_id = nicepay.new_order_id(user_id)
     try:
-        link_url = await nicepay.create_payment(config, order_id, user_id)
+        link_url, payment_id = await nicepay.create_payment(
+            config, order_id, user_id, amount, currency
+        )
     except nicepay.NicePayError as error:
         logger.warning("NicePay create failed: %s", error)
-        await callback.answer(
-            "Не удалось создать платёж. Попробуйте позже или оплатите звёздами.",
-            show_alert=True,
-        )
+        message = str(error)
+        if "минимум" in message:
+            await callback.answer(message, show_alert=True)
+        else:
+            await callback.answer(
+                "Не удалось создать платёж. Попробуйте позже или оплатите звёздами.",
+                show_alert=True,
+            )
         return
     await db.create_order(
         order_id,
         user_id,
         config.subscription_days,
-        config.nicepay_amount,
-        config.nicepay_currency,
+        amount,
+        currency,
+        payment_id,
         link_url,
     )
     await callback.message.answer(
-        fmt.card_payment_text(
-            config.card_price_label, config.subscription_days, order_id
-        ),
+        fmt.card_payment_text(label, config.subscription_days, order_id),
         reply_markup=inline.card_payment_menu(link_url, order_id),
     )
     await callback.answer()
@@ -111,7 +125,13 @@ async def check_card_payment(
     if order["status"] == "paid":
         await callback.answer("Оплата уже зачтена", show_alert=True)
         return
-    paid = await nicepay.check_payment(config, order_id)
+    payment_id = order["payment_id"]
+    if not payment_id:
+        await callback.answer(
+            "Платёж не подтверждён. Напишите в поддержку.", show_alert=True
+        )
+        return
+    paid = await nicepay.check_payment(config, str(payment_id))
     if paid is None:
         await callback.answer(
             "Платёж пока не подтверждён. Если вы уже оплатили, напишите в поддержку.",

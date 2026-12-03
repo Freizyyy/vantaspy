@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS orders (
     amount     REAL NOT NULL,
     currency   TEXT NOT NULL,
     status     TEXT NOT NULL DEFAULT 'new',
+    payment_id TEXT,
     link       TEXT,
     created_at INTEGER NOT NULL,
     paid_at    INTEGER
@@ -140,6 +141,14 @@ class Database:
             columns = {row["name"] for row in await cursor.fetchall()}
         finally:
             await cursor.close()
+        cursor = await self.conn.execute("PRAGMA table_info(orders)")
+        try:
+            order_columns = {row["name"] for row in await cursor.fetchall()}
+        finally:
+            await cursor.close()
+        if "payment_id" not in order_columns:
+            await self.conn.execute("ALTER TABLE orders ADD COLUMN payment_id TEXT")
+
         if "public_id" not in columns:
             await self.conn.execute("ALTER TABLE users ADD COLUMN public_id TEXT")
         await self.conn.execute(
@@ -626,15 +635,25 @@ class Database:
         days: int,
         amount: float,
         currency: str,
+        payment_id: str,
         link: str,
     ) -> None:
         await self._execute(
             """
             INSERT INTO orders
-                (order_id, user_id, days, amount, currency, link, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (order_id, user_id, days, amount, currency, payment_id, link, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (order_id, user_id, days, amount, currency, link, int(time.time())),
+            (
+                order_id,
+                user_id,
+                days,
+                amount,
+                currency,
+                payment_id,
+                link,
+                int(time.time()),
+            ),
         )
 
     async def get_order(self, order_id: str) -> aiosqlite.Row | None:
