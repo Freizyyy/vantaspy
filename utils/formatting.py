@@ -324,6 +324,63 @@ def reminder_expired_text(
     )
 
 
+def public_id_text(public_id: str) -> str:
+    return (
+        "🆔 <b>Ваш идентификатор</b>\n"
+        "\n"
+        f"<code>{esc(public_id)}</code>\n"
+        "\n"
+        "<i>Покажите его поддержке, если попросят — по нему проверят подписку "
+        "и продлят её. Больше нигде в боте он не отображается.</i>"
+    )
+
+
+def admin_users_text(summary: Mapping[str, int]) -> str:
+    return (
+        "👥 <b>Пользователи</b>\n"
+        "\n"
+        f"Всего — <b>{human(summary.get('total', 0))}</b>\n"
+        f"Активных подписок — <b>{human(summary.get('active', 0))}</b>\n"
+        f"Истёкших подписок — <b>{human(summary.get('expired', 0))}</b>\n"
+        f"Активных подключений — <b>{human(summary.get('connections', 0))}</b>"
+    )
+
+
+def admin_user_text(
+    row: Mapping[str, Any],
+    info: Mapping[str, Any],
+    connections: int,
+    messages: int,
+    tz: tzinfo,
+) -> str:
+    created = datetime.fromtimestamp(int(row["created_at"]), tz).strftime("%d.%m.%Y")
+    expires = datetime.fromtimestamp(int(info["expires_at"]), tz).strftime("%d.%m.%Y")
+    username = f"@{row['username']}" if row["username"] else "без username"
+    if info.get("active"):
+        status = f"активна, осталось {info['days_left']} дн. (до {expires})"
+    else:
+        status = f"не активна (истекла {expires})"
+    return (
+        f"🆔 <b>{esc(row['public_id'])}</b>\n"
+        f"{esc(row['full_name'] or 'без имени')} · {esc(username)}\n"
+        "\n"
+        f"Тариф — <b>{esc(info.get('plan', 'trial'))}</b>\n"
+        f"Подписка — {esc(status)}\n"
+        f"С нами с {created}\n"
+        f"Подключений — <b>{connections}</b>\n"
+        f"Сохранённых сообщений — <b>{human(messages)}</b>"
+    )
+
+
+def admin_grant_text(public_id: str, days: int, expires_at: int, tz: tzinfo) -> str:
+    until = datetime.fromtimestamp(expires_at, tz).strftime("%d.%m.%Y")
+    return (
+        "✅ <b>Подписка продлена</b>\n"
+        "\n"
+        f"Пользователь {esc(public_id)} — +{days} дн., теперь до <b>{until}</b>."
+    )
+
+
 def invite_text(link: str, invited: int, days: int) -> str:
     return (
         "🎁 <b>Пригласите друга</b>\n"

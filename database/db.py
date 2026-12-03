@@ -1,16 +1,25 @@
 from __future__ import annotations
 
+import secrets
 import time
 from pathlib import Path
 from typing import Any, Sequence
 
 import aiosqlite
 
+PUBLIC_ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def new_public_id() -> str:
+    return "VSP-" + "".join(secrets.choice(PUBLIC_ID_ALPHABET) for _ in range(6))
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     user_id      INTEGER PRIMARY KEY,
     username     TEXT,
     full_name    TEXT NOT NULL DEFAULT '',
+    public_id    TEXT,
     created_at   INTEGER NOT NULL,
     last_seen_at INTEGER NOT NULL
 );
@@ -110,7 +119,38 @@ class Database:
         self._conn = await aiosqlite.connect(self._path)
         self._conn.row_factory = aiosqlite.Row
         await self._conn.executescript(SCHEMA)
+        await self._migrate()
         await self._conn.commit()
+
+    async def _migrate(self) -> None:
+        cursor = await self.conn.execute("PRAGMA table_info(users)")
+        try:
+            columns = {row["name"] for row in await cursor.fetchall()}
+        finally:
+            await cursor.close()
+        if "public_id" not in columns:
+            await self.conn.execute("ALTER TABLE users ADD COLUMN public_id TEXT")
+        await self.conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users (public_id)"
+        )
+        rows = await self._fetchall(
+            "SELECT user_id FROM users WHERE public_id IS NULL OR public_id = ''"
+        )
+        for row in rows:
+            await self._assign_public_id(int(row["user_id"]))
+
+    async def _assign_public_id(self, user_id: int) -> str:
+        while True:
+            public_id = new_public_id()
+            taken = await self._fetchone(
+                "SELECT 1 FROM users WHERE public_id = ?", (public_id,)
+            )
+            if taken is None:
+                await self._execute(
+                    "UPDATE users SET public_id = ? WHERE user_id = ?",
+                    (public_id, user_id),
+                )
+                return public_id
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -153,6 +193,46 @@ class Database:
             "INSERT OR IGNORE INTO user_settings (user_id) VALUES (?)", (user_id,)
         )
         await self._execute("INSERT OR IGNORE INTO stats (user_id) VALUES (?)", (user_id,))
+        await self.ensure_public_id(user_id)
+
+    async def ensure_public_id(self, user_id: int) -> str:
+        row = await self._fetchone(
+            "SELECT public_id FROM users WHERE user_id = ?", (user_id,)
+        )
+        if row is None:
+            now = int(time.time())
+            await self._execute(
+                """
+                INSERT OR IGNORE INTO users
+                    (user_id, username, full_name, created_at, last_seen_at)
+                VALUES (?, NULL, '', ?, ?)
+                """,
+                (user_id, now, now),
+            )
+        elif row["public_id"]:
+            return str(row["public_id"])
+        return await self._assign_public_id(user_id)
+
+    async def user_by_public_id(self, public_id: str) -> aiosqlite.Row | None:
+        return await self._fetchone(
+            "SELECT * FROM users WHERE public_id = ?", (public_id.strip().upper(),)
+        )
+
+    async def users_summary(self) -> dict[str, int]:
+        now = int(time.time())
+        row = await self._fetchone(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM users) AS total,
+                (SELECT COUNT(*) FROM subscriptions
+                  WHERE expires_at > ?) AS active,
+                (SELECT COUNT(*) FROM subscriptions
+                  WHERE expires_at > 0 AND expires_at <= ?) AS expired,
+                (SELECT COUNT(*) FROM connections WHERE is_enabled = 1) AS connections
+            """,
+            (now, now),
+        )
+        return {key: int(row[key]) for key in row.keys()} if row else {}
 
     async def get_user(self, user_id: int) -> aiosqlite.Row | None:
         return await self._fetchone("SELECT * FROM users WHERE user_id = ?", (user_id,))

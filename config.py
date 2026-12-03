@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     bot_token: str = Field(min_length=10)
     support_username: str = "VantaSpyHelper"
+    admin_ids: str = ""
     db_path: Path = Path("data/sentry.db")
     timezone: str = "UTC"
     log_level: str = "INFO"
@@ -25,6 +26,15 @@ class Settings(BaseSettings):
     price_stars: int = 100
     referral_days: int = 3
     promo_code: str = "NUKUTA_LOX67"
+
+    @property
+    def admin_user_ids(self) -> set[int]:
+        ids: set[int] = set()
+        for part in self.admin_ids.replace(";", ",").split(","):
+            part = part.strip()
+            if part.isdigit():
+                ids.add(int(part))
+        return ids
 
 
 @lru_cache

@@ -4,7 +4,7 @@ from datetime import tzinfo
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramAPIError
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from config import Settings
@@ -97,6 +97,15 @@ async def _award_referral(
         )
     except TelegramAPIError:
         pass
+
+
+@router.message(Command("id"))
+async def cmd_public_id(message: Message, db: Database) -> None:
+    user = message.from_user
+    if user is None:
+        return
+    public_id = await db.ensure_public_id(user.id)
+    await message.answer(fmt.public_id_text(public_id))
 
 
 @router.callback_query(F.data == "menu:main")

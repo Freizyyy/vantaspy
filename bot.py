@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from config import get_settings
 from database.db import Database
-from handlers import business, subscription, user_menu
+from handlers import admin, business, subscription, user_menu
 from utils import reminders
 
 logger = logging.getLogger("bot")
@@ -53,6 +53,7 @@ async def main() -> None:
     dp["support_username"] = settings.support_username
     dp["config"] = settings
     dp.include_router(user_menu.router)
+    dp.include_router(admin.router)
     dp.include_router(subscription.router)
     dp.include_router(business.router)
 
