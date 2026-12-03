@@ -10,7 +10,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
 from aiogram.types import BusinessConnection, BusinessMessagesDeleted, Message
 
 from database.db import Database
-from keyboards import inline
+from keyboards import inline, reply
 from utils import formatting as fmt
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ def _content(message: Message) -> tuple[str, str | None, str | None]:
 
 async def _notify(bot: Bot, chat_id: int, text: str) -> None:
     try:
-        await bot.send_message(chat_id, text)
+        await bot.send_message(chat_id, text, reply_markup=reply.main_menu())
     except TelegramForbiddenError:
         logger.info("Пользователь %s заблокировал бота", chat_id)
     except TelegramAPIError:

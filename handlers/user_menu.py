@@ -9,7 +9,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from config import Settings
 from database.db import Database
-from keyboards import inline
+from keyboards import inline, reply
 from utils import formatting as fmt
 from utils.ui import (
     CONNECT_PHOTO,
@@ -72,6 +72,27 @@ async def cmd_start(
             invited_id=user.id,
             referrer_id=int(payload[3:]),
         )
+    text, markup = await _menu_view(db, config, user.id, bot_name)
+    await message.answer(text, reply_markup=markup)
+    await message.answer(
+        "🏠 Кнопка «Главное меню» теперь всегда внизу — нажимайте её, "
+        "чтобы вернуться, даже если меню уехало вверх.",
+        reply_markup=reply.main_menu(),
+    )
+
+
+@router.message(F.text == reply.MAIN_MENU_BUTTON)
+async def reply_main_menu(
+    message: Message,
+    db: Database,
+    config: Settings,
+    bot_name: str,
+) -> None:
+    user = message.from_user
+    if user is None:
+        return
+    await db.touch_user(user.id, user.username, user.full_name)
+    await db.ensure_subscription(user.id, config.trial_days)
     text, markup = await _menu_view(db, config, user.id, bot_name)
     await message.answer(text, reply_markup=markup)
 
