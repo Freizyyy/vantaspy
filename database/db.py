@@ -114,6 +114,11 @@ CREATE TABLE IF NOT EXISTS subscription_reminders (
     UNIQUE (user_id, kind, expires_at)
 );
 
+CREATE TABLE IF NOT EXISTS bot_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+);
+
 CREATE TABLE IF NOT EXISTS promo_codes (
     code       TEXT PRIMARY KEY,
     days       INTEGER NOT NULL,
@@ -442,6 +447,17 @@ class Database:
             (user_id,),
         )
         return int(row["total"]) if row else 0
+
+    async def get_flag(self, key: str) -> bool:
+        row = await self._fetchone("SELECT value FROM bot_meta WHERE key = ?", (key,))
+        return bool(row and row["value"])
+
+    async def set_flag(self, key: str, value: str = "1") -> None:
+        await self._execute(
+            "INSERT INTO bot_meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
 
     async def get_settings(self, user_id: int) -> aiosqlite.Row:
         await self._execute(

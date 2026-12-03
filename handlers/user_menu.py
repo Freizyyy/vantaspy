@@ -74,11 +74,9 @@ async def cmd_start(
         )
     text, markup = await _menu_view(db, config, user.id, bot_name)
     await message.answer(text, reply_markup=markup)
-    await message.answer(
-        "🏠 Кнопка «Главное меню» теперь всегда внизу — нажимайте её, "
-        "чтобы вернуться, даже если меню уехало вверх.",
-        reply_markup=reply.main_menu(),
-    )
+    if not await db.get_flag(f"kbd:{user.id}"):
+        await db.set_flag(f"kbd:{user.id}")
+        await message.answer("Меню всегда внизу 👇", reply_markup=reply.main_menu())
 
 
 @router.message(F.text == reply.MAIN_MENU_BUTTON)
