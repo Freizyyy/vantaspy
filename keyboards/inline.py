@@ -67,7 +67,7 @@ def subscription_menu(
         ),
         callback_data="sub:pay",
     )
-    for code, label in card_prices:
+    for code, label in card_prices or []:
         builder.button(
             text=f"💳 Картой или СБП — {label}",
             callback_data=f"sub:card:{code}",
