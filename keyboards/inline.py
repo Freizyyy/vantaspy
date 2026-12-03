@@ -59,37 +59,9 @@ def subscription_menu(
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(
-        text="⭐ Продлить подписку" if active else "💳 Оплатить подписку",
-        callback_data="sub:choose",
-    )
-    builder.button(text="« В меню", callback_data="menu:main")
-    builder.adjust(1)
-    return builder.as_markup()
-
-
-def payment_methods_menu(
-    price_stars: int,
-    card_prices: list[tuple[str, str]] | None = None,
-) -> InlineKeyboardMarkup:
-    builder = InlineKeyboardBuilder()
-    builder.button(
-        text=f"⭐ Telegram Stars — {price_stars} звёзд",
+        text="⭐ Продлить подписку" if active else "⭐ Оплатить подписку",
         callback_data="sub:pay",
     )
-    for code, label in card_prices or []:
-        builder.button(
-            text=f"💳 Картой или СБП — {label}",
-            callback_data=f"sub:card:{code}",
-        )
-    builder.button(text="« Назад", callback_data="menu:subscription")
-    builder.adjust(1)
-    return builder.as_markup()
-
-
-def card_payment_menu(link: str, order_id: str) -> InlineKeyboardMarkup:
-    builder = InlineKeyboardBuilder()
-    builder.button(text="💳 Перейти к оплате", url=link)
-    builder.button(text="✅ Я оплатил", callback_data=f"sub:check:{order_id}")
     builder.button(text="« В меню", callback_data="menu:main")
     builder.adjust(1)
     return builder.as_markup()

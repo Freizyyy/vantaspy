@@ -23,49 +23,9 @@ class Settings(BaseSettings):
 
     trial_days: int = 3
     subscription_days: int = 30
-    price_stars: int = 200
+    price_stars: int = 100
     referral_days: int = 3
     promo_code: str = "NUKUTA_LOX67"
-
-    nicepay_merchant_id: str = ""
-    nicepay_secret: str = ""
-    nicepay_amount: float = 200.0
-    nicepay_currency: str = "RUB"
-    nicepay_api_base: str = "https://nicepay.io"
-
-    @property
-    def nicepay_enabled(self) -> bool:
-        merchant_ready = bool(self.nicepay_merchant_id and self.nicepay_secret)
-        return merchant_ready and bool(self.card_prices)
-
-    @staticmethod
-    def _price_text(amount: float) -> str:
-        text = f"{amount:.0f}" if float(amount).is_integer() else f"{amount:.2f}"
-        return text.replace(".", ",")
-
-    @property
-    def card_prices(self) -> list[tuple[str, float, str]]:
-        prices: list[tuple[str, float, str]] = []
-        if self.nicepay_amount > 0:
-            prices.append(
-                (
-                    "rub",
-                    self.nicepay_amount,
-                    f"{self._price_text(self.nicepay_amount)} ₽",
-                )
-            )
-        return prices
-
-    def card_price(self, code: str) -> tuple[str, float, str] | None:
-        for price_code, amount, label in self.card_prices:
-            if price_code == code:
-                return self.nicepay_currency, amount, label
-        return None
-
-    @property
-    def card_price_label(self) -> str:
-        prices = self.card_prices
-        return prices[0][2] if prices else ""
 
     @property
     def admin_user_ids(self) -> set[int]:

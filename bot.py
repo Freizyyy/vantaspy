@@ -52,12 +52,7 @@ async def main() -> None:
     dp["bot_username"] = me.username or ""
     dp["support_username"] = settings.support_username
     dp["config"] = settings
-    logger.info(
-        "Цены: %s звёзд, карта %s, NicePay %s",
-        settings.price_stars,
-        ", ".join(label for _, _, label in settings.card_prices) or "выключена",
-        "включён" if settings.nicepay_enabled else "выключен",
-    )
+    logger.info("Цены: %s звёзд за %s дней", settings.price_stars, settings.subscription_days)
     dp.include_router(user_menu.router)
     dp.include_router(admin.router)
     dp.include_router(subscription.router)
