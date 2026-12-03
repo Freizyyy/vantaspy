@@ -44,6 +44,13 @@ def _card_prices(config: Settings) -> list[tuple[str, str]] | None:
     return [(code, label) for code, _, label in config.card_prices]
 
 
+SYMBOLS = {"RUB": "₽", "USD": "$"}
+
+
+def _amount_label(amount: float, currency: str) -> str:
+    return f"{amount:g} {SYMBOLS.get(currency, currency)}"
+
+
 @router.callback_query(F.data == "menu:subscription")
 async def show_subscription(
     callback: CallbackQuery, db: Database, config: Settings, tz: tzinfo
@@ -105,14 +112,44 @@ async def pay_by_card(callback: CallbackQuery, db: Database, config: Settings) -
     except nicepay.NicePayError as error:
         logger.warning("NicePay create failed: %s", error)
         message = str(error)
-        if message and len(message) <= 200:
-            await callback.answer(f"NicePay: {message}", show_alert=True)
-        else:
-            await callback.answer(
-                "Не удалось создать платёж. Попробуйте позже или оплатите звёздами.",
-                show_alert=True,
+        minimum = nicepay.parse_minimum(message)
+        if minimum is not None and minimum > amount:
+            logger.warning(
+                "NicePay принимает от %s %s, настроено %s — выставляю счёт на минимум",
+                minimum,
+                currency,
+                amount,
             )
-        return
+            order_id = nicepay.new_order_id(user_id)
+            amount = minimum
+            label = _amount_label(amount, currency)
+            try:
+                link_url, payment_id = await nicepay.create_payment(
+                    config, order_id, user_id, amount, currency
+                )
+            except nicepay.NicePayError as retry_error:
+                logger.warning("NicePay create failed again: %s", retry_error)
+                text = str(retry_error)
+                if text and len(text) <= 200:
+                    await callback.answer(f"NicePay: {text}", show_alert=True)
+                else:
+                    await callback.answer(
+                        "Не удалось создать платёж. Попробуйте позже или оплатите звёздами.",
+                        show_alert=True,
+                    )
+                return
+            await callback.message.answer(
+                f"NicePay принимает от {label} — счёт выставлен на эту сумму."
+            )
+        else:
+            if message and len(message) <= 200:
+                await callback.answer(f"NicePay: {message}", show_alert=True)
+            else:
+                await callback.answer(
+                    "Не удалось создать платёж. Попробуйте позже или оплатите звёздами.",
+                    show_alert=True,
+                )
+            return
     await db.create_order(
         order_id,
         user_id,

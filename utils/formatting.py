@@ -201,7 +201,7 @@ def stats_text(stats: Mapping[str, int]) -> str:
 
 def faq_text(
     support_username: str = "",
-    price_stars: int = 100,
+    price_stars: int = 200,
     subscription_days: int = 30,
     trial_days: int = 3,
 ) -> str:

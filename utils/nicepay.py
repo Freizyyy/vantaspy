@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import time
 from typing import Any
@@ -29,6 +30,17 @@ class NicePayError(RuntimeError):
 
 def new_order_id(user_id: int) -> str:
     return f"vsp{user_id}-{int(time.time())}-{secrets.token_hex(3)}"
+
+
+def parse_minimum(message: str) -> float | None:
+    """Достаёт минимальную сумму из ответа NicePay «больше чем 250 RUB. [25000]»."""
+    match = re.search(r"\[\s*(\d+)\s*\]", message or "")
+    if match:
+        return int(match.group(1)) / 100
+    match = re.search(r"(\d+(?:[.,]\d+)?)\s*(RUB|USD)", message or "", re.IGNORECASE)
+    if match:
+        return float(match.group(1).replace(",", "."))
+    return None
 
 
 def _session(session: aiohttp.ClientSession | None) -> aiohttp.ClientSession:
