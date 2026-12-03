@@ -335,6 +335,20 @@ def public_id_text(public_id: str) -> str:
     )
 
 
+def admin_panel_text(summary: Mapping[str, int]) -> str:
+    return (
+        "🛠 <b>Админка</b>\n"
+        "\n"
+        f"Пользователей — <b>{human(summary.get('total', 0))}</b>\n"
+        f"Активных подписок — <b>{human(summary.get('active', 0))}</b>\n"
+        f"Истёкших подписок — <b>{human(summary.get('expired', 0))}</b>\n"
+        f"Подключений — <b>{human(summary.get('connections', 0))}</b>\n"
+        "\n"
+        "<i>Найдите человека по ID или продлите подписку — ID присылает "
+        "сам пользователь по команде /id.</i>"
+    )
+
+
 def admin_users_text(summary: Mapping[str, int]) -> str:
     return (
         "👥 <b>Пользователи</b>\n"

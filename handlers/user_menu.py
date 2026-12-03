@@ -42,7 +42,7 @@ async def _menu_view(
     connected = stats["connections"] > 0
     return (
         fmt.menu_text(bot_name, connected, stats, fmt.subscription_line(info)),
-        inline.main_menu(connected),
+        inline.main_menu(connected, is_admin=user_id in config.admin_user_ids),
     )
 
 

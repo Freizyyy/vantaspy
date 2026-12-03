@@ -10,7 +10,7 @@ def _toggle(label: str, enabled: bool) -> str:
     return f"{label} — {'✅' if enabled else '🚫'}"
 
 
-def main_menu(connected: bool) -> InlineKeyboardMarkup:
+def main_menu(connected: bool, is_admin: bool = False) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(
         text="🔗 Подключение" if connected else "🔌 Подключить бота",
@@ -21,7 +21,34 @@ def main_menu(connected: bool) -> InlineKeyboardMarkup:
     builder.button(text="💎 Подписка", callback_data="menu:subscription")
     builder.button(text="🎁 Пригласить друга", callback_data="menu:invite")
     builder.button(text="🛡️ FAQ и безопасность", callback_data="menu:faq")
-    builder.adjust(1, 2, 2, 1)
+    if is_admin:
+        builder.button(text="🛠 Админка", callback_data="menu:admin")
+        builder.adjust(1, 2, 2, 1, 1)
+    else:
+        builder.adjust(1, 2, 2, 1)
+    return builder.as_markup()
+
+
+def admin_panel_menu() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🔎 Найти по ID", callback_data="admin:find")
+    builder.button(text="➕ Продлить по ID", callback_data="admin:grant_start")
+    builder.button(text="🔄 Обновить", callback_data="admin:refresh")
+    builder.button(text="« В меню", callback_data="menu:main")
+    builder.adjust(1, 1, 1, 1)
+    return builder.as_markup()
+
+
+def admin_user_menu(public_id: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="➕ 7 дней", callback_data=f"admin:add:{public_id}:7"
+    )
+    builder.button(
+        text="➕ 30 дней", callback_data=f"admin:add:{public_id}:30"
+    )
+    builder.button(text="« Админка", callback_data="admin:refresh")
+    builder.adjust(2, 1)
     return builder.as_markup()
 
 
