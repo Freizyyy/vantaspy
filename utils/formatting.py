@@ -201,7 +201,7 @@ def stats_text(stats: Mapping[str, int]) -> str:
 
 def faq_text(
     support_username: str = "",
-    price_stars: int = 200,
+    price_stars: int = 100,
     subscription_days: int = 30,
     trial_days: int = 3,
 ) -> str:
@@ -225,6 +225,11 @@ def faq_text(
         "<b>Где работает мониторинг?</b>\n"
         "Только в личных переписках. Группы, каналы и секретные чаты недоступны "
         "из-за ограничений Telegram.\n"
+        "\n"
+        "<b>Как сохранить сообщение?</b>\n"
+        "В подключённом чате ответьте командой /keep на нужное сообщение — бот "
+        "пришлёт копию в этот чат. Работает и для исчезающих сообщений, если "
+        "Telegram успел их передать.\n"
         "\n"
         f"{support}"
     )
