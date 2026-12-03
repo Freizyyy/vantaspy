@@ -127,9 +127,13 @@ def settings_menu(settings: Mapping[str, Any]) -> InlineKeyboardMarkup:
         text=_toggle("👤 Мои сообщения", settings["log_own"]),
         callback_data="settings:toggle:log_own",
     )
+    builder.button(
+        text=f"🔖 Команда сохранения: /{settings.get('save_command') or 'keep'}",
+        callback_data="settings:cmd",
+    )
     builder.button(text="🧹 Очистить историю", callback_data="settings:clear")
     builder.button(text="« В меню", callback_data="menu:main")
-    builder.adjust(1, 1, 1, 1, 1)
+    builder.adjust(1, 1, 1, 1, 1, 1)
     return builder.as_markup()
 
 

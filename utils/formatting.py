@@ -179,9 +179,33 @@ def settings_text(settings: Mapping[str, Any]) -> str:
         f"🗑 Удаления — <b>{state(settings['notify_deleted'])}</b>\n"
         f"✏️ Правки — <b>{state(settings['notify_edited'])}</b>\n"
         f"👤 Мои сообщения — <b>{state(settings['log_own'])}</b>\n"
+        f"🔖 Команда сохранения — <b>/{esc(settings.get('save_command') or 'keep')}</b>\n"
         "\n"
         "<blockquote>«Мои сообщения» — уведомления о том, что вы сами удалили "
         "или изменили. Обычно это лишнее, поэтому по умолчанию выключено.</blockquote>"
+    )
+
+
+def save_command_text(current: str) -> str:
+    return (
+        "🔖 <b>Команда сохранения</b>\n"
+        "\n"
+        f"Сейчас: <code>/{esc(current or 'keep')}</code>\n"
+        "\n"
+        "Ответьте этой командой на сообщение в подключённом чате, чтобы бот "
+        "прислал его копию сюда, включая фото и видео.\n"
+        "\n"
+        "Пришлите новое имя команды без слэша: 2–20 символов, латиница, цифры "
+        "и подчёркивание. Например: <code>save</code> или <code>keep_photo</code>."
+    )
+
+
+def save_command_saved_text(command: str) -> str:
+    return (
+        "✅ <b>Готово</b>\n"
+        "\n"
+        f"Теперь сохраняю по <code>/{esc(command)}</code> в подключённых чатах. "
+        "Команда /keep тоже продолжает работать."
     )
 
 

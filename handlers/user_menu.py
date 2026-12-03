@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import re
 from datetime import tzinfo
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from config import Settings
@@ -21,6 +24,11 @@ from utils.ui import (
 )
 
 router = Router(name="user_menu")
+
+
+class SaveCommand(StatesGroup):
+    waiting = State()
+
 
 TOGGLE_LABELS = {
     "notify_deleted": "Удаления",
@@ -222,6 +230,37 @@ async def toggle_setting(callback: CallbackQuery, db: Database) -> None:
     await callback.answer(
         f"{TOGGLE_LABELS[column]}: {'включено' if enabled else 'выключено'}"
     )
+
+
+@router.callback_query(F.data == "settings:cmd")
+async def ask_save_command(
+    callback: CallbackQuery, state: FSMContext, db: Database
+) -> None:
+    settings = await db.get_settings(callback.from_user.id)
+    await state.set_state(SaveCommand.waiting)
+    await render(
+        callback,
+        fmt.save_command_text(settings["save_command"]),
+        inline.back_menu("menu:settings"),
+    )
+    await callback.answer()
+
+
+@router.message(SaveCommand.waiting)
+async def set_save_command(
+    message: Message, state: FSMContext, db: Database, bot_name: str
+) -> None:
+    raw = (message.text or "").strip().lstrip("/").lower()
+    if not re.fullmatch(r"[a-z0-9_]{2,20}", raw):
+        await message.answer(
+            "Нужно 2–20 символов: латиница, цифры, подчёркивание. Попробуйте ещё раз."
+        )
+        return
+    await state.clear()
+    await db.set_save_command(message.from_user.id, raw)
+    settings = await db.get_settings(message.from_user.id)
+    await message.answer(fmt.save_command_saved_text(raw))
+    await message.answer(fmt.settings_text(settings), reply_markup=inline.settings_menu(settings))
 
 
 @router.callback_query(F.data == "settings:clear")

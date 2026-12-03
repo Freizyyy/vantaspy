@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
     user_id        INTEGER PRIMARY KEY,
     notify_deleted INTEGER NOT NULL DEFAULT 1,
     notify_edited  INTEGER NOT NULL DEFAULT 1,
-    log_own        INTEGER NOT NULL DEFAULT 0
+    log_own        INTEGER NOT NULL DEFAULT 0,
+    save_command   TEXT NOT NULL DEFAULT 'keep'
 );
 
 CREATE TABLE IF NOT EXISTS stats (
@@ -201,6 +202,16 @@ class Database:
             await self.conn.execute("ALTER TABLE messages ADD COLUMN saved_at INTEGER")
         if "media_file" not in message_columns:
             await self.conn.execute("ALTER TABLE messages ADD COLUMN media_file TEXT")
+
+        cursor = await self.conn.execute("PRAGMA table_info(user_settings)")
+        try:
+            setting_columns = {row["name"] for row in await cursor.fetchall()}
+        finally:
+            await cursor.close()
+        if "save_command" not in setting_columns:
+            await self.conn.execute(
+                "ALTER TABLE user_settings ADD COLUMN save_command TEXT NOT NULL DEFAULT 'keep'"
+            )
 
         if "public_id" not in columns:
             await self.conn.execute("ALTER TABLE users ADD COLUMN public_id TEXT")
@@ -490,6 +501,13 @@ class Database:
         if row is None:
             raise RuntimeError("Не удалось создать настройки пользователя")
         return row
+
+    async def set_save_command(self, user_id: int, command: str) -> None:
+        await self.get_settings(user_id)
+        await self._execute(
+            "UPDATE user_settings SET save_command = ? WHERE user_id = ?",
+            (command, user_id),
+        )
 
     async def toggle_setting(self, user_id: int, column: str) -> bool:
         if column not in SETTING_COLUMNS:

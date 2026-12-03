@@ -198,12 +198,26 @@ async def on_business_connection(event: BusinessConnection, bot: Bot, db: Databa
         )
 
 
-KEEP_PREFIXES = ("/keep", "/save", "/сохр")
+KEEP_ALWAYS = {"/keep", "/save", "/сохр"}
 KEEP_FALLBACK_COUNT = 10
 
 
+def _keep_commands(settings_row) -> tuple[str, ...]:
+    custom = (settings_row["save_command"] or "keep").strip().lstrip("/").lower()
+    return tuple(KEEP_ALWAYS) + (f"/{custom}",)
+
+
+def _is_keep_command(message: Message, commands: tuple[str, ...]) -> bool:
+    parts = (message.text or "").split()
+    if not parts:
+        return False
+    first = parts[0].lower().split("@", 1)[0]
+    return first in commands
+
+
 async def _keep_command(
-    message: Message, bot: Bot, db: Database, tz: tzinfo, media: MediaStore
+    message: Message, bot: Bot, db: Database, tz: tzinfo, media: MediaStore,
+    commands: tuple[str, ...],
 ) -> None:
     connection_id = message.business_connection_id
     if not connection_id:
@@ -217,7 +231,7 @@ async def _keep_command(
         return
     if not await db.has_active_subscription(owner_id):
         return
-    if not (message.text or "").lower().startswith(KEEP_PREFIXES):
+    if not _is_keep_command(message, commands):
         return
 
     if message.reply_to_message:
@@ -254,7 +268,7 @@ async def _keep_command(
         if rows:
             await _notify(bot, owner_id, fmt.saved_batch_card(rows, tz))
         else:
-            await _notify(bot, owner_id, "Нечего сохранять: ответьте командой /keep на нужное сообщение.")
+            await _notify(bot, owner_id, f"Нечего сохранять: ответьте командой {commands[-1]} на нужное сообщение.")
 
     try:
         await bot.delete_business_messages(
@@ -268,14 +282,16 @@ async def _keep_command(
 async def on_business_message(
     message: Message, bot: Bot, db: Database, tz: tzinfo, media: MediaStore
 ) -> None:
-    if (message.text or "").lower().startswith(KEEP_PREFIXES):
-        await _keep_command(message, bot, db, tz, media)
-        return
     connection_id = message.business_connection_id
     if not connection_id:
         return
     connection = await db.get_connection(connection_id)
     if connection is None or not connection["is_enabled"]:
+        return
+    settings_row = await db.get_settings(int(connection["user_id"]))
+    commands = _keep_commands(settings_row)
+    if _is_keep_command(message, commands):
+        await _keep_command(message, bot, db, tz, media, commands)
         return
     if not await db.has_active_subscription(int(connection["user_id"])):
         return
