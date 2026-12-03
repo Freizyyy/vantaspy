@@ -185,6 +185,14 @@ class Database:
         if "payment_id" not in order_columns:
             await self.conn.execute("ALTER TABLE orders ADD COLUMN payment_id TEXT")
 
+        cursor = await self.conn.execute("PRAGMA table_info(messages)")
+        try:
+            message_columns = {row["name"] for row in await cursor.fetchall()}
+        finally:
+            await cursor.close()
+        if "saved_at" not in message_columns:
+            await self.conn.execute("ALTER TABLE messages ADD COLUMN saved_at INTEGER")
+
         if "public_id" not in columns:
             await self.conn.execute("ALTER TABLE users ADD COLUMN public_id TEXT")
         await self.conn.execute(
@@ -616,6 +624,15 @@ class Database:
             )
             migrated += 1
         return migrated
+
+    async def mark_saved(
+        self, connection_id: str, chat_id: int, message_id: int
+    ) -> None:
+        await self._execute(
+            "UPDATE messages SET saved_at = ? "
+            "WHERE connection_id = ? AND chat_id = ? AND message_id = ?",
+            (int(time.time()), connection_id, chat_id, message_id),
+        )
 
     async def create_promo(
         self,

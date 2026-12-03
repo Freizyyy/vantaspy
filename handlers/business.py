@@ -144,8 +144,73 @@ async def on_business_connection(event: BusinessConnection, bot: Bot, db: Databa
         )
 
 
+KEEP_PREFIXES = ("/keep", "/save", "/сохр")
+KEEP_FALLBACK_COUNT = 10
+
+
+async def _keep_command(message: Message, bot: Bot, db: Database, tz: tzinfo) -> None:
+    connection_id = message.business_connection_id
+    if not connection_id:
+        return
+    connection = await db.get_connection(connection_id)
+    if connection is None or not connection["is_enabled"]:
+        return
+    owner_id = int(connection["user_id"])
+    sender_id, _, _ = _sender(message)
+    if sender_id != owner_id:
+        return
+    if not await db.has_active_subscription(owner_id):
+        return
+    if not (message.text or "").lower().startswith(KEEP_PREFIXES):
+        return
+
+    if message.reply_to_message:
+        target = message.reply_to_message
+        content_type, text, file_id = _content(target)
+        sender_id, sender_name, sender_username = _sender(target)
+        await db.save_message(
+            connection_id=connection_id,
+            chat_id=target.chat.id,
+            chat_title=_chat_title(target),
+            message_id=target.message_id,
+            sender_id=sender_id,
+            sender_name=sender_name,
+            sender_username=sender_username,
+            text=text,
+            content_type=content_type,
+            file_id=file_id,
+            timestamp=int(target.date.timestamp()),
+        )
+        await db.mark_saved(connection_id, target.chat.id, target.message_id)
+        row = await db.get_message(connection_id, target.chat.id, target.message_id)
+        if row is not None:
+            caption = fmt.saved_card(row, tz)
+            if row["file_id"] and row["content_type"] in fmt.MEDIA_TYPES:
+                await _send_media(bot, owner_id, row, caption, tz)
+            else:
+                await _notify(bot, owner_id, caption)
+    else:
+        rows = await db.get_messages(
+            connection_id, message.chat.id, list(range(message.message_id - KEEP_FALLBACK_COUNT, message.message_id))
+        )
+        if rows:
+            await _notify(bot, owner_id, fmt.saved_batch_card(rows, tz))
+        else:
+            await _notify(bot, owner_id, "Нечего сохранять: ответьте командой /keep на нужное сообщение.")
+
+    try:
+        await bot.delete_business_messages(
+            business_connection_id=connection_id, message_ids=[message.message_id]
+        )
+    except TelegramAPIError:
+        logger.info("Не удалось удалить команду из чата %s", message.chat.id)
+
+
 @router.business_message()
-async def on_business_message(message: Message, db: Database) -> None:
+async def on_business_message(message: Message, bot: Bot, db: Database, tz: tzinfo) -> None:
+    if (message.text or "").lower().startswith(KEEP_PREFIXES):
+        await _keep_command(message, bot, db, tz)
+        return
     connection_id = message.business_connection_id
     if not connection_id:
         return

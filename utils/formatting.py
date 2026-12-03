@@ -479,6 +479,30 @@ def deleted_card(row: Mapping[str, Any], tz: tzinfo) -> str:
     )[:CARD_LIMIT]
 
 
+def saved_card(row: Mapping[str, Any], tz: tzinfo) -> str:
+    content = preview(row)
+    return (
+        f"🔖 <b>Сохранено</b>\n"
+        f"<i>{_meta(row, tz)}</i>\n"
+        f"\n"
+        f"<blockquote>{clip(content, 1200)}</blockquote>"
+    )[:CARD_LIMIT]
+
+
+def saved_batch_card(rows: Sequence[Mapping[str, Any]], tz: tzinfo) -> str:
+    chat = esc(rows[0].get("chat_title") or "Личный чат")
+    items = []
+    for row in rows[-10:]:
+        when = fmt_dt(int(row["timestamp"]), tz)
+        items.append(f"• <i>{when}</i> — {clip(preview(row), ITEM_LIMIT)}")
+    return (
+        f"🔖 <b>Сохранены последние сообщения</b>\n"
+        f"<i>{chat}</i>\n"
+        f"\n"
+        + "\n".join(items)
+    )[:CARD_LIMIT]
+
+
 def deleted_media_caption(row: Mapping[str, Any], tz: tzinfo) -> str:
     label = media_label(row.get("content_type") or "")
     caption = (row.get("text") or "").strip()
