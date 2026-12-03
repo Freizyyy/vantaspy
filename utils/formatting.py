@@ -402,17 +402,20 @@ def admin_users_text(summary: Mapping[str, int]) -> str:
 def promo_list_text(promos: list[Mapping[str, Any]], tz: tzinfo) -> str:
     if not promos:
         return (
-            "🎟 <b>Промокоды</b>\n\n"
-            "<i>Пока нет ни одного кода. Создайте первый — он даст дни подписки.</i>"
+            "🎟 <b>Активные промокоды</b>\n\n"
+            "<i>Активных кодов нет. Создайте новый — он даст дни подписки.</i>"
         )
-    lines = ["🎟 <b>Промокоды</b>", ""]
+    lines = ["🎟 <b>Активные промокоды</b>", ""]
     for promo in promos:
-        state = "активен" if promo.get("active") else "выключен"
         lines.append(
             f"<code>{esc(promo['code'])}</code> — {promo['days']} дн., "
-            f"{promo['uses']}/{promo['max_uses']}, {state}"
+            f"{promo['uses']}/{promo['max_uses']}"
         )
-    lines += ["", "<i>Код одноразовый для каждого человека: второй раз он не сработает.</i>"]
+    lines += [
+        "",
+        "<i>Использованные и отключённые коды здесь не показываются.</i>",
+        "<i>Код одноразовый для каждого человека: второй раз он не сработает.</i>",
+    ]
     return "\n".join(lines)
 
 
@@ -440,6 +443,8 @@ def admin_user_text(
     username = f"@{row['username']}" if row["username"] else "без username"
     if info.get("active"):
         status = f"активна, осталось {info['days_left']} дн. (до {expires})"
+    elif int(info.get("expires_at") or 0) <= 0:
+        status = "нет подписки"
     else:
         status = f"не активна (истекла {expires})"
     return (

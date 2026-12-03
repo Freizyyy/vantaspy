@@ -680,10 +680,17 @@ class Database:
             (code, days, max_uses, created_by, int(time.time())),
         )
 
-    async def list_promos(self) -> list[dict[str, Any]]:
-        rows = await self._fetchall(
-            "SELECT * FROM promo_codes ORDER BY created_at DESC LIMIT 20"
-        )
+    async def list_promos(self, active_only: bool = False) -> list[dict[str, Any]]:
+        query = "SELECT * FROM promo_codes"
+        params: tuple[Any, ...] = ()
+        if active_only:
+            query += (
+                " WHERE active = 1 AND uses < max_uses"
+                " AND (expires_at IS NULL OR expires_at > ?)"
+            )
+            params = (int(time.time()),)
+        query += " ORDER BY created_at DESC LIMIT 50"
+        rows = await self._fetchall(query, params)
         return [dict(row) for row in rows]
 
     async def disable_promo(self, code: str) -> bool:

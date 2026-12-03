@@ -306,7 +306,7 @@ def _new_promo_code() -> str:
 
 
 async def _promo_screen(db: Database, tz: tzinfo) -> tuple[str, object]:
-    promos = await db.list_promos()
+    promos = await db.list_promos(active_only=True)
     return fmt.promo_list_text(promos, tz), inline.promo_list_menu(promos)
 
 
