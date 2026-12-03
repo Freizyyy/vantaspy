@@ -16,6 +16,8 @@ from config import get_settings
 from database.db import Database
 from handlers import admin, business, subscription, user_menu
 from utils import reminders
+from utils.crypto import Cipher
+from utils.ratelimit import RateLimitMiddleware
 
 logger = logging.getLogger("bot")
 
@@ -40,8 +42,17 @@ async def main() -> None:
         session=AiohttpSession(proxy=proxy) if proxy else None,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    db = Database(settings.db_path)
+    secret = settings.data_key or settings.bot_token
+    if not settings.data_key:
+        logger.warning(
+            "DATA_KEY не задан — поля базы шифруются ключом от BOT_TOKEN. "
+            "Задайте отдельный DATA_KEY в .env."
+        )
+    db = Database(settings.db_path, cipher=Cipher(secret))
     await db.connect()
+    migrated = await db.encrypt_legacy()
+    if migrated:
+        logger.info("Зашифровано старых сообщений: %s", migrated)
 
     me = await bot.me()
 
@@ -53,6 +64,10 @@ async def main() -> None:
     dp["support_username"] = settings.support_username
     dp["config"] = settings
     logger.info("Цены: %s звёзд за %s дней", settings.price_stars, settings.subscription_days)
+    limiter = RateLimitMiddleware(limit=20, window=10.0)
+    dp.message.outer_middleware(limiter)
+    dp.callback_query.outer_middleware(limiter)
+    dp.business_message.outer_middleware(limiter)
     dp.include_router(user_menu.router)
     dp.include_router(admin.router)
     dp.include_router(subscription.router)

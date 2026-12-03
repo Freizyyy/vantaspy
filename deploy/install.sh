@@ -56,12 +56,16 @@ if [ ! -f "$APP_DIR/.env" ]; then
     umask 077
     cat > "$APP_DIR/.env" <<EOF
 BOT_TOKEN=$BOT_TOKEN
+DATA_KEY=$(openssl rand -hex 32)
 DB_PATH=$APP_DIR/data/sentry.db
 TIMEZONE=$TZ_VALUE
 LOG_LEVEL=INFO
 SUPPORT_USERNAME=
 EOF
     unset BOT_TOKEN
+fi
+if ! grep -q '^DATA_KEY=.' "$APP_DIR/.env" 2>/dev/null; then
+    printf 'DATA_KEY=%s\n' "$(openssl rand -hex 32)" | sudo -u "$APP_USER" tee -a "$APP_DIR/.env" >/dev/null
 fi
 chmod 600 "$APP_DIR/.env"
 mkdir -p "$APP_DIR/data"
@@ -80,6 +84,17 @@ ExecStart=$APP_DIR/.venv/bin/python bot.py
 Restart=always
 RestartSec=5
 EnvironmentFile=$APP_DIR/.env
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+ReadWritePaths=$APP_DIR/data $APP_DIR/backups
 
 [Install]
 WantedBy=multi-user.target
@@ -92,7 +107,13 @@ Description=Backup VantaSpy database
 [Service]
 Type=oneshot
 User=$APP_USER
-ExecStart=/bin/sh -c 'mkdir -p $APP_DIR/backups && cp $APP_DIR/data/sentry.db $APP_DIR/backups/sentry-\$(date +%%F).db && find $APP_DIR/backups -name "*.db" -mtime +14 -delete'
+EnvironmentFile=$APP_DIR/.env
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ExecStart=$APP_DIR/.venv/bin/python $APP_DIR/deploy/backup.py
+ReadWritePaths=$APP_DIR/backups
 EOF
 
 cat > /etc/systemd/system/vantaspy-backup.timer <<'EOF'

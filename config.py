@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     subscription_days: int = 30
     price_stars: int = 100
     referral_days: int = 3
-    promo_code: str = "NUKUTA_LOX67"
+    data_key: str = ""
 
     @property
     def admin_user_ids(self) -> set[int]:

@@ -7,7 +7,10 @@ from typing import Any, Sequence
 
 import aiosqlite
 
+from utils.crypto import Cipher
+
 PUBLIC_ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+ENCRYPTED_MESSAGE_FIELDS = ("text", "chat_title", "sender_name", "sender_username", "file_id")
 
 
 def new_public_id() -> str:
@@ -110,6 +113,18 @@ CREATE TABLE IF NOT EXISTS subscription_reminders (
     sent_at    INTEGER NOT NULL,
     UNIQUE (user_id, kind, expires_at)
 );
+
+CREATE TABLE IF NOT EXISTS promo_codes (
+    code       TEXT PRIMARY KEY,
+    days       INTEGER NOT NULL,
+    max_uses   INTEGER NOT NULL DEFAULT 1,
+    uses       INTEGER NOT NULL DEFAULT 0,
+    active     INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_promo_active ON promo_codes (active);
 """
 
 SETTING_COLUMNS = ("notify_deleted", "notify_edited", "log_own")
@@ -117,9 +132,25 @@ STAT_COLUMNS = ("deletions_caught", "edits_caught")
 
 
 class Database:
-    def __init__(self, path: Path | str) -> None:
+    def __init__(self, path: Path | str, cipher: Cipher | None = None) -> None:
         self._path = Path(path)
         self._conn: aiosqlite.Connection | None = None
+        self._cipher = cipher
+
+    def _enc(self, value: str | None) -> str | None:
+        return self._cipher.encrypt(value) if self._cipher else value
+
+    def _dec(self, value: str | None) -> str | None:
+        return self._cipher.decrypt(value) if self._cipher else value
+
+    def _dec_message(self, row: aiosqlite.Row | None) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        data = dict(row)
+        for field in ENCRYPTED_MESSAGE_FIELDS:
+            if field in data:
+                data[field] = self._dec(data[field])
+        return data
 
     @property
     def conn(self) -> aiosqlite.Connection:
@@ -330,32 +361,33 @@ class Database:
             (
                 connection_id,
                 chat_id,
-                chat_title,
+                self._enc(chat_title),
                 message_id,
                 sender_id,
-                sender_name,
-                sender_username,
-                text,
+                self._enc(sender_name),
+                self._enc(sender_username),
+                self._enc(text),
                 content_type,
-                file_id,
+                self._enc(file_id),
                 timestamp,
             ),
         )
 
     async def get_message(
         self, connection_id: str, chat_id: int, message_id: int
-    ) -> aiosqlite.Row | None:
-        return await self._fetchone(
+    ) -> dict[str, Any] | None:
+        row = await self._fetchone(
             """
             SELECT * FROM messages
             WHERE connection_id = ? AND chat_id = ? AND message_id = ?
             """,
             (connection_id, chat_id, message_id),
         )
+        return self._dec_message(row)
 
     async def get_messages(
         self, connection_id: str, chat_id: int, message_ids: Sequence[int]
-    ) -> list[aiosqlite.Row]:
+    ) -> list[dict[str, Any]]:
         if not message_ids:
             return []
         placeholders = ", ".join("?" for _ in message_ids)
@@ -367,7 +399,7 @@ class Database:
             """,
             (connection_id, chat_id, *message_ids),
         )
-        return rows
+        return [msg for row in rows if (msg := self._dec_message(row)) is not None]
 
     async def update_message(
         self,
@@ -389,7 +421,15 @@ class Database:
                 edited_at    = ?
             WHERE connection_id = ? AND chat_id = ? AND message_id = ?
             """,
-            (text, content_type, file_id, edited_at, connection_id, chat_id, message_id),
+            (
+                self._enc(text),
+                content_type,
+                self._enc(file_id),
+                edited_at,
+                connection_id,
+                chat_id,
+                message_id,
+            ),
         )
 
     async def count_messages(self, user_id: int) -> int:
@@ -517,19 +557,92 @@ class Database:
         )
         return expires_at
 
-    async def use_promo(self, user_id: int, days: int) -> int | None:
+    async def encrypt_legacy(self) -> int:
+        if self._cipher is None:
+            return 0
+        rows = await self._fetchall("SELECT * FROM messages")
+        migrated = 0
+        for row in rows:
+            data = dict(row)
+            changes = {}
+            for field in ENCRYPTED_MESSAGE_FIELDS:
+                value = data.get(field)
+                if isinstance(value, str) and value and not value.startswith("enc:"):
+                    changes[field] = self._enc(value)
+            if not changes:
+                continue
+            sets = ", ".join(f"{field} = ?" for field in changes)
+            await self._execute(
+                f"UPDATE messages SET {sets} WHERE connection_id = ? AND chat_id = ? AND message_id = ?",
+                (*changes.values(), data["connection_id"], data["chat_id"], data["message_id"]),
+            )
+            migrated += 1
+        return migrated
+
+    async def create_promo(
+        self,
+        code: str,
+        days: int,
+        max_uses: int,
+        created_by: int | None = None,
+    ) -> None:
+        await self._execute(
+            """
+            INSERT INTO promo_codes (code, days, max_uses, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (code, days, max_uses, created_by, int(time.time())),
+        )
+
+    async def list_promos(self) -> list[dict[str, Any]]:
+        rows = await self._fetchall(
+            "SELECT * FROM promo_codes ORDER BY created_at DESC LIMIT 20"
+        )
+        return [dict(row) for row in rows]
+
+    async def disable_promo(self, code: str) -> bool:
+        cursor = await self._execute(
+            "UPDATE promo_codes SET active = 0 WHERE code = ? AND active = 1", (code,)
+        )
+        return cursor.rowcount > 0
+
+    async def redeem_promo(self, user_id: int, code: str) -> tuple[str, int | None]:
+        now = int(time.time())
         row = await self._fetchone(
+            """
+            SELECT * FROM promo_codes
+            WHERE code = ? AND active = 1
+              AND uses < max_uses
+              AND (expires_at IS NULL OR expires_at > ?)
+            """,
+            (code, now),
+        )
+        if row is None:
+            return "invalid", None
+        used = await self._fetchone(
             "SELECT promo_used FROM subscriptions WHERE user_id = ?", (user_id,)
         )
-        if row and row["promo_used"]:
-            return None
+        if used and used["promo_used"]:
+            return "used", None
+        cursor = await self._execute(
+            """
+            UPDATE promo_codes SET uses = uses + 1
+            WHERE code = ? AND active = 1 AND uses < max_uses
+            """,
+            (code,),
+        )
+        if cursor.rowcount == 0:
+            return "exhausted", None
         await self._execute(
             "INSERT OR IGNORE INTO subscriptions (user_id) VALUES (?)", (user_id,)
         )
         await self._execute(
             "UPDATE subscriptions SET promo_used = 1 WHERE user_id = ?", (user_id,)
         )
-        return await self.extend_subscription(user_id, days, plan="promo")
+        expires_at = await self.extend_subscription(
+            user_id, int(row["days"]), plan="promo"
+        )
+        return "ok", expires_at
 
     async def add_days(self, user_id: int, days: int) -> int:
         row = await self._fetchone(

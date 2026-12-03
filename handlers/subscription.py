@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import re
+import time
 from datetime import tzinfo
 
 from aiogram import Bot, F, Router
@@ -85,15 +87,42 @@ async def on_payment(
     await message.answer(fmt.payment_success_text(expires_at, tz))
 
 
+PROMO_CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9\-_]{5,31}$")
+PROMO_WINDOW = 600
+PROMO_LIMIT = 5
+_promo_attempts: dict[int, list[float]] = {}
+
+
+def _promo_allowed(user_id: int) -> bool:
+    now = time.monotonic()
+    attempts = [t for t in _promo_attempts.get(user_id, []) if now - t < PROMO_WINDOW]
+    if len(attempts) >= PROMO_LIMIT:
+        _promo_attempts[user_id] = attempts
+        return False
+    attempts.append(now)
+    _promo_attempts[user_id] = attempts
+    return True
+
+
 @router.message(F.text)
 async def redeem_code(
     message: Message, db: Database, config: Settings, tz: tzinfo
 ) -> None:
-    code = (message.text or "").strip()
-    if not config.promo_code or code.upper() != config.promo_code.upper():
+    code = (message.text or "").strip().upper()
+    if not PROMO_CODE_RE.match(code):
         return
-    expires_at = await db.use_promo(message.from_user.id, config.subscription_days)
-    if expires_at is None:
+    user_id = message.from_user.id
+    if not _promo_allowed(user_id):
+        return
+    status, expires_at = await db.redeem_promo(user_id, code)
+    if status == "invalid":
+        await message.answer("Промокод не найден или уже не действует.")
+        return
+    if status == "used":
         await message.answer(fmt.promo_used_text())
         return
-    await message.answer(fmt.promo_success_text(expires_at, tz))
+    if status == "exhausted":
+        await message.answer("Промокод уже закончился.")
+        return
+    if expires_at is not None:
+        await message.answer(fmt.promo_success_text(expires_at, tz))

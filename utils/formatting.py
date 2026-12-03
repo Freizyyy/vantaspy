@@ -270,7 +270,7 @@ def promo_success_text(expires_at: int, tz: tzinfo) -> str:
     return (
         "🎉 <b>Промокод активирован</b>\n"
         "\n"
-        f"Бесплатный месяц добавлен. Подписка активна до <b>{until}</b>."
+        f"Дни подписки добавлены. Подписка активна до <b>{until}</b>."
     )
 
 
@@ -357,6 +357,35 @@ def admin_users_text(summary: Mapping[str, int]) -> str:
         f"Активных подписок — <b>{human(summary.get('active', 0))}</b>\n"
         f"Истёкших подписок — <b>{human(summary.get('expired', 0))}</b>\n"
         f"Активных подключений — <b>{human(summary.get('connections', 0))}</b>"
+    )
+
+
+def promo_list_text(promos: list[Mapping[str, Any]], tz: tzinfo) -> str:
+    if not promos:
+        return (
+            "🎟 <b>Промокоды</b>\n\n"
+            "<i>Пока нет ни одного кода. Создайте первый — он даст дни подписки.</i>"
+        )
+    lines = ["🎟 <b>Промокоды</b>", ""]
+    for promo in promos:
+        state = "активен" if promo.get("active") else "выключен"
+        lines.append(
+            f"<code>{esc(promo['code'])}</code> — {promo['days']} дн., "
+            f"{promo['uses']}/{promo['max_uses']}, {state}"
+        )
+    lines += ["", "<i>Код одноразовый для каждого человека: второй раз он не сработает.</i>"]
+    return "\n".join(lines)
+
+
+def promo_created_text(code: str, days: int, max_uses: int) -> str:
+    return (
+        "🎟 <b>Промокод создан</b>\n"
+        "\n"
+        f"Код: <code>{esc(code)}</code>\n"
+        f"Даёт — <b>{days}</b> дн. подписки\n"
+        f"Активаций — <b>{max_uses}</b>\n"
+        "\n"
+        "<i>Отправьте код пользователю. Активируется сообщением в чат с ботом.</i>"
     )
 
 

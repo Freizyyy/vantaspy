@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, tzinfo
 
 from aiogram import F, Router
@@ -289,3 +290,95 @@ async def _deny(message: Message) -> None:
         "Команда доступна только администратору бота. "
         "Поддержка может проверить подписку по вашему ID из команды /id."
     )
+
+
+class PromoCreate(StatesGroup):
+    waiting_days = State()
+    waiting_uses = State()
+
+
+PROMO_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _new_promo_code() -> str:
+    block = "".join(secrets.choice(PROMO_ALPHABET) for _ in range(8))
+    return f"VSP-{block[:4]}-{block[4:]}"
+
+
+async def _promo_screen(db: Database, tz: tzinfo) -> tuple[str, object]:
+    promos = await db.list_promos()
+    return fmt.promo_list_text(promos, tz), inline.promo_list_menu(promos)
+
+
+@router.callback_query(F.data == "admin:promos")
+async def promo_list(callback: CallbackQuery, db: Database, config: Settings, tz: tzinfo) -> None:
+    if not _is_admin(callback.from_user.id, config):
+        await callback.answer("Раздел только для администратора", show_alert=True)
+        return
+    text, markup = await _promo_screen(db, tz)
+    await callback.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "admin:promo_new")
+async def promo_new(callback: CallbackQuery, state: FSMContext, config: Settings) -> None:
+    if not _is_admin(callback.from_user.id, config):
+        await callback.answer("Раздел только для администратора", show_alert=True)
+        return
+    await state.set_state(PromoCreate.waiting_days)
+    await callback.message.edit_text(
+        "🎟 <b>Новый промокод</b>\n\n"
+        f"Сколько дней подписки он даёт? Введите число от 1 до {MAX_GRANT_DAYS}.",
+    )
+    await callback.answer()
+
+
+@router.message(PromoCreate.waiting_days)
+async def promo_days(message: Message, state: FSMContext, config: Settings) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None, config):
+        return
+    raw = (message.text or "").strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= MAX_GRANT_DAYS:
+        await message.answer(f"Введите число дней от 1 до {MAX_GRANT_DAYS}.")
+        return
+    await state.update_data(days=int(raw))
+    await state.set_state(PromoCreate.waiting_uses)
+    await message.answer("Сколько раз код можно активировать? Введите число, например 1.")
+
+
+@router.message(PromoCreate.waiting_uses)
+async def promo_uses(
+    message: Message, state: FSMContext, db: Database, config: Settings, tz: tzinfo
+) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None, config):
+        return
+    raw = (message.text or "").strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= 10000:
+        await message.answer("Введите число активаций от 1 до 10000.")
+        return
+    data = await state.get_data()
+    days = int(data.get("days", 0))
+    await state.clear()
+    if not days:
+        await message.answer("Не удалось сохранить дни. Начните заново: /admin → Промокоды.")
+        return
+    code = _new_promo_code()
+    await db.create_promo(
+        code, days, int(raw), message.from_user.id if message.from_user else None
+    )
+    await message.answer(fmt.promo_created_text(code, days, int(raw)))
+    text, markup = await _promo_screen(db, tz)
+    await message.answer(text, reply_markup=markup)
+
+
+@router.callback_query(F.data.startswith("admin:promo_off:"))
+async def promo_off(callback: CallbackQuery, db: Database, config: Settings, tz: tzinfo) -> None:
+    if not _is_admin(callback.from_user.id, config):
+        await callback.answer("Раздел только для администратора", show_alert=True)
+        return
+    code = callback.data.split(":", 2)[2]
+    stopped = await db.disable_promo(code)
+    text, markup = await _promo_screen(db, tz)
+    await callback.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await callback.answer("Промокод отключён" if stopped else "Уже отключён")
+

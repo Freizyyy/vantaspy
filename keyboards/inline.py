@@ -33,9 +33,25 @@ def admin_panel_menu() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text="🔎 Найти по ID", callback_data="admin:find")
     builder.button(text="➕ Продлить по ID", callback_data="admin:grant_start")
+    builder.button(text="🎟 Промокоды", callback_data="admin:promos")
     builder.button(text="🔄 Обновить", callback_data="admin:refresh")
     builder.button(text="« В меню", callback_data="menu:main")
-    builder.adjust(1, 1, 1, 1)
+    builder.adjust(1, 1, 1, 1, 1)
+    return builder.as_markup()
+
+
+def promo_list_menu(promos: list[Mapping[str, Any]]) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for promo in promos:
+        if not promo.get("active"):
+            continue
+        builder.button(
+            text=f"⛔ Отключить {promo['code']}",
+            callback_data=f"admin:promo_off:{promo['code']}",
+        )
+    builder.button(text="➕ Новый промокод", callback_data="admin:promo_new")
+    builder.button(text="« Админка", callback_data="admin:refresh")
+    builder.adjust(1)
     return builder.as_markup()
 
 
