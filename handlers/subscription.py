@@ -105,8 +105,8 @@ async def pay_by_card(callback: CallbackQuery, db: Database, config: Settings) -
     except nicepay.NicePayError as error:
         logger.warning("NicePay create failed: %s", error)
         message = str(error)
-        if "минимум" in message:
-            await callback.answer(message, show_alert=True)
+        if message and len(message) <= 200:
+            await callback.answer(f"NicePay: {message}", show_alert=True)
         else:
             await callback.answer(
                 "Не удалось создать платёж. Попробуйте позже или оплатите звёздами.",

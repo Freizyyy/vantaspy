@@ -12,7 +12,7 @@ from config import Settings
 logger = logging.getLogger(__name__)
 
 TIMEOUT = aiohttp.ClientTimeout(total=15)
-MIN_AMOUNTS = {"RUB": 250.0, "USD": 10.0}
+MIN_AMOUNTS: dict[str, float] = {}
 PAID_VALUES = {
     "paid",
     "success",
