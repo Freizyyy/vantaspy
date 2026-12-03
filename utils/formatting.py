@@ -19,6 +19,16 @@ MEDIA_LABELS = {
 }
 
 MEDIA_TYPES = frozenset(MEDIA_LABELS)
+MEDIA_EXT = {
+    "photo": "jpg",
+    "video": "mp4",
+    "voice": "ogg",
+    "video_note": "mp4",
+    "sticker": "webp",
+    "document": "bin",
+    "animation": "mp4",
+    "audio": "mp3",
+}
 CAPTION_TYPES = frozenset({"photo", "video", "document", "audio", "animation"})
 
 CARD_LIMIT = 3800

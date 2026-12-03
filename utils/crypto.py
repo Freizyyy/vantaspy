@@ -32,6 +32,20 @@ class Cipher:
         sealed = AESGCM(self._key).encrypt(nonce, value.encode(), None)
         return PREFIX + base64.b64encode(nonce + sealed).decode()
 
+    def encrypt_bytes(self, data: bytes) -> bytes:
+        nonce = os.urandom(NONCE_SIZE)
+        return nonce + AESGCM(self._key).encrypt(nonce, data, None)
+
+    def decrypt_bytes(self, blob: bytes) -> bytes:
+        nonce, sealed = blob[:NONCE_SIZE], blob[NONCE_SIZE:]
+        if self._legacy_key is not None:
+            try:
+                return AESGCM(self._legacy_key).decrypt(nonce, sealed, None)
+            except Exception:
+                pass
+        return AESGCM(self._key).decrypt(nonce, sealed, None)
+
+
     def decrypt(self, value: str | None) -> str | None:
         if value is None or not value.startswith(PREFIX):
             return value

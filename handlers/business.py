@@ -3,15 +3,22 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import tzinfo
+from io import BytesIO
 
 from aiogram import Bot, Router
 from aiogram.enums import ContentType
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
-from aiogram.types import BusinessConnection, BusinessMessagesDeleted, Message
+from aiogram.types import (
+    BufferedInputFile,
+    BusinessConnection,
+    BusinessMessagesDeleted,
+    Message,
+)
 
 from database.db import Database
 from keyboards import inline, reply
 from utils import formatting as fmt
+from utils.media_store import MediaStore
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +78,40 @@ def _content(message: Message) -> tuple[str, str | None, str | None]:
     return content_type, text, file_id
 
 
+def _media_size(message: Message) -> int | None:
+    for part in (message.video, message.document, message.audio, message.animation, message.voice):
+        if part is not None:
+            return getattr(part, "file_size", None)
+    if message.photo:
+        return message.photo[-1].file_size
+    if message.video_note:
+        return message.video_note.file_size
+    if message.sticker:
+        return message.sticker.file_size
+    return None
+
+
+async def _store_media(
+    message: Message, bot: Bot, media: MediaStore, file_id: str | None
+) -> str | None:
+    """Скачивает вложение сразу, чтобы оно не пропало вместе с сообщением."""
+    if not file_id:
+        return None
+    size = _media_size(message)
+    if not media.allows(size):
+        return None
+    try:
+        buffer = BytesIO()
+        await bot.download(file_id, destination=buffer)
+        return media.save(buffer.getvalue())
+    except TelegramAPIError:
+        logger.warning("Не удалось скачать вложение %s", message.content_type)
+        return None
+    except Exception:
+        logger.warning("Ошибка сохранения вложения", exc_info=True)
+        return None
+
+
 async def _notify(bot: Bot, chat_id: int, text: str) -> None:
     try:
         await bot.send_message(chat_id, text, reply_markup=reply.main_menu())
@@ -80,31 +121,44 @@ async def _notify(bot: Bot, chat_id: int, text: str) -> None:
         logger.warning("Не удалось отправить уведомление %s", chat_id, exc_info=True)
 
 
+def _fname(row: dict) -> str:
+    return f"vantaspy-{row['message_id']}.{fmt.MEDIA_EXT.get(row['content_type'], 'bin')}"
+
+
+def _payload(row: dict, media: MediaStore | None) -> str | BufferedInputFile:
+    data = media.load(row.get("media_file")) if media else None
+    if data:
+        return BufferedInputFile(data, filename=_fname(row))
+    return row["file_id"]
+
+
 async def _send_media(
     bot: Bot,
     chat_id: int,
     row: dict,
     caption: str,
     tz: tzinfo,
+    media: MediaStore | None = None,
 ) -> None:
     content_type = row["content_type"]
-    file_id = row["file_id"]
+    file = _payload(row, media)
     method_name = MEDIA_SENDERS.get(content_type)
     try:
         if method_name:
             method = getattr(bot, method_name)
-            await method(chat_id, file_id, caption=caption)
+            await method(chat_id, file, caption=caption)
         elif content_type == "voice":
-            await bot.send_voice(chat_id, file_id)
+            await bot.send_voice(chat_id, file)
             await bot.send_message(chat_id, caption)
         elif content_type == "video_note":
-            await bot.send_video_note(chat_id, file_id)
+            await bot.send_video_note(chat_id, file)
             await bot.send_message(chat_id, caption)
         elif content_type == "sticker":
-            await bot.send_sticker(chat_id, file_id)
+            await bot.send_sticker(chat_id, file)
             await bot.send_message(chat_id, caption)
         else:
             await bot.send_message(chat_id, fmt.deleted_card(row, tz))
+
     except TelegramAPIError:
         logger.warning(
             "Не удалось переотправить вложение (%s) пользователю %s",
@@ -148,7 +202,9 @@ KEEP_PREFIXES = ("/keep", "/save", "/сохр")
 KEEP_FALLBACK_COUNT = 10
 
 
-async def _keep_command(message: Message, bot: Bot, db: Database, tz: tzinfo) -> None:
+async def _keep_command(
+    message: Message, bot: Bot, db: Database, tz: tzinfo, media: MediaStore
+) -> None:
     connection_id = message.business_connection_id
     if not connection_id:
         return
@@ -168,6 +224,7 @@ async def _keep_command(message: Message, bot: Bot, db: Database, tz: tzinfo) ->
         target = message.reply_to_message
         content_type, text, file_id = _content(target)
         sender_id, sender_name, sender_username = _sender(target)
+        media_file = await _store_media(target, bot, media, file_id)
         await db.save_message(
             connection_id=connection_id,
             chat_id=target.chat.id,
@@ -180,13 +237,14 @@ async def _keep_command(message: Message, bot: Bot, db: Database, tz: tzinfo) ->
             content_type=content_type,
             file_id=file_id,
             timestamp=int(target.date.timestamp()),
+            media_file=media_file,
         )
         await db.mark_saved(connection_id, target.chat.id, target.message_id)
         row = await db.get_message(connection_id, target.chat.id, target.message_id)
         if row is not None:
             caption = fmt.saved_card(row, tz)
             if row["file_id"] and row["content_type"] in fmt.MEDIA_TYPES:
-                await _send_media(bot, owner_id, row, caption, tz)
+                await _send_media(bot, owner_id, row, caption, tz, media)
             else:
                 await _notify(bot, owner_id, caption)
     else:
@@ -207,9 +265,11 @@ async def _keep_command(message: Message, bot: Bot, db: Database, tz: tzinfo) ->
 
 
 @router.business_message()
-async def on_business_message(message: Message, bot: Bot, db: Database, tz: tzinfo) -> None:
+async def on_business_message(
+    message: Message, bot: Bot, db: Database, tz: tzinfo, media: MediaStore
+) -> None:
     if (message.text or "").lower().startswith(KEEP_PREFIXES):
-        await _keep_command(message, bot, db, tz)
+        await _keep_command(message, bot, db, tz, media)
         return
     connection_id = message.business_connection_id
     if not connection_id:
@@ -221,6 +281,7 @@ async def on_business_message(message: Message, bot: Bot, db: Database, tz: tzin
         return
     content_type, text, file_id = _content(message)
     sender_id, sender_name, sender_username = _sender(message)
+    media_file = await _store_media(message, bot, media, file_id)
     await db.save_message(
         connection_id=connection_id,
         chat_id=message.chat.id,
@@ -233,6 +294,7 @@ async def on_business_message(message: Message, bot: Bot, db: Database, tz: tzin
         content_type=content_type,
         file_id=file_id,
         timestamp=int(message.date.timestamp()),
+        media_file=media_file,
     )
 
 
@@ -290,7 +352,7 @@ async def on_edited_business_message(
 
 @router.deleted_business_messages()
 async def on_deleted_business_messages(
-    event: BusinessMessagesDeleted, bot: Bot, db: Database, tz: tzinfo
+    event: BusinessMessagesDeleted, bot: Bot, db: Database, tz: tzinfo, media: MediaStore
 ) -> None:
     connection = await db.get_connection(event.business_connection_id)
     if connection is None or not connection["is_enabled"]:
@@ -330,6 +392,7 @@ async def on_deleted_business_messages(
             media_rows[0],
             fmt.deleted_media_caption(media_rows[0], tz),
             tz,
+            media,
         )
         return
 
@@ -345,5 +408,6 @@ async def on_deleted_business_messages(
             row,
             fmt.deleted_media_caption(row, tz),
             tz,
+            media,
         )
         await asyncio.sleep(0.3)

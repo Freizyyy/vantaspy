@@ -17,7 +17,9 @@ from database.db import Database
 from handlers import admin, business, subscription, user_menu
 from utils import reminders
 from utils.crypto import Cipher
+from aiogram.types import BotCommand
 from utils.ratelimit import RateLimitMiddleware
+from utils.media_store import MediaStore
 
 logger = logging.getLogger("bot")
 
@@ -61,9 +63,19 @@ async def main() -> None:
         logger.info("Перешифровано сообщений с ключа токена: %s", moved)
 
     me = await bot.me()
+    await bot.set_my_commands(
+        [
+            BotCommand(command="start", description="Открыть меню"),
+            BotCommand(command="id", description="Показать свой ID для поддержки"),
+            BotCommand(command="keep", description="Сохранить сообщение в подключённом чате"),
+        ]
+    )
 
     dp = Dispatcher()
     dp["db"] = db
+    dp["media"] = MediaStore(
+        settings.media_dir, Cipher(secret), settings.media_max_mb * 1024 * 1024
+    )
     dp["tz"] = ZoneInfo(settings.timezone)
     dp["bot_name"] = me.full_name or f"@{me.username}"
     dp["bot_username"] = me.username or ""

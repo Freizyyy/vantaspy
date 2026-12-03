@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 from utils.crypto import encrypt_file  # noqa: E402
 
 RETENTION_DAYS = 14
+MEDIA_RETENTION_DAYS = 90
 
 
 def main() -> int:
@@ -37,6 +38,16 @@ def main() -> int:
         if old.stat().st_mtime < cutoff:
             old.unlink(missing_ok=True)
     print(f"Бэкап создан: {target}")
+    media_dir = ROOT / os.environ.get("MEDIA_DIR", "data/media")
+    if media_dir.exists():
+        media_cutoff = time.time() - MEDIA_RETENTION_DAYS * 86400
+        removed = 0
+        for old in media_dir.glob("*.bin"):
+            if old.stat().st_mtime < media_cutoff:
+                old.unlink(missing_ok=True)
+                removed += 1
+        if removed:
+            print(f"Удалено старых вложений: {removed}")
     return 0
 
 

@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     price_stars: int = 100
     referral_days: int = 3
     data_key: str = ""
+    media_dir: str = "data/media"
+    media_max_mb: int = 20
 
     @property
     def admin_user_ids(self) -> set[int]:

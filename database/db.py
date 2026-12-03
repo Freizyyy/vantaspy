@@ -199,6 +199,8 @@ class Database:
             await cursor.close()
         if "saved_at" not in message_columns:
             await self.conn.execute("ALTER TABLE messages ADD COLUMN saved_at INTEGER")
+        if "media_file" not in message_columns:
+            await self.conn.execute("ALTER TABLE messages ADD COLUMN media_file TEXT")
 
         if "public_id" not in columns:
             await self.conn.execute("ALTER TABLE users ADD COLUMN public_id TEXT")
@@ -360,14 +362,16 @@ class Database:
         content_type: str,
         file_id: str | None,
         timestamp: int,
+        media_file: str | None = None,
     ) -> None:
         await self._execute(
             """
             INSERT INTO messages (
                 connection_id, chat_id, chat_title, message_id, sender_id,
-                sender_name, sender_username, text, content_type, file_id, timestamp
+                sender_name, sender_username, text, content_type, file_id, timestamp,
+                media_file
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (connection_id, chat_id, message_id) DO UPDATE SET
                 chat_title      = excluded.chat_title,
                 sender_id       = excluded.sender_id,
@@ -376,7 +380,8 @@ class Database:
                 text            = excluded.text,
                 content_type    = excluded.content_type,
                 file_id         = excluded.file_id,
-                timestamp       = excluded.timestamp
+                timestamp       = excluded.timestamp,
+                media_file      = COALESCE(excluded.media_file, messages.media_file)
             """,
             (
                 connection_id,
@@ -390,6 +395,7 @@ class Database:
                 content_type,
                 self._enc(file_id),
                 timestamp,
+                media_file,
             ),
         )
 
