@@ -282,6 +282,18 @@ def promo_used_text() -> str:
     )
 
 
+def card_payment_text(price_label: str, days: int, order_id: str) -> str:
+    return (
+        "💳 <b>Оплата картой или СБП</b>\n"
+        "\n"
+        f"К оплате — <b>{esc(price_label)}</b> за {days} дней подписки.\n"
+        "Нажмите «Перейти к оплате», после платежа вернитесь и нажмите «Я оплатил».\n"
+        "\n"
+        f"<blockquote>Заказ: <code>{esc(order_id)}</code>\n"
+        "Подписка включится автоматически, как только платёж подтвердится.</blockquote>"
+    )
+
+
 def payment_success_text(expires_at: int, tz: tzinfo) -> str:
     until = datetime.fromtimestamp(expires_at, tz).strftime("%d.%m.%Y")
     return (

@@ -82,6 +82,18 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS orders (
+    order_id   TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    days       INTEGER NOT NULL,
+    amount     REAL NOT NULL,
+    currency   TEXT NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'new',
+    link       TEXT,
+    created_at INTEGER NOT NULL,
+    paid_at    INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS referrals (
     invited_id  INTEGER PRIMARY KEY,
     referrer_id INTEGER NOT NULL,
@@ -606,3 +618,34 @@ class Database:
             """,
             (user_id, kind, expires_at, int(time.time())),
         )
+
+    async def create_order(
+        self,
+        order_id: str,
+        user_id: int,
+        days: int,
+        amount: float,
+        currency: str,
+        link: str,
+    ) -> None:
+        await self._execute(
+            """
+            INSERT INTO orders
+                (order_id, user_id, days, amount, currency, link, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (order_id, user_id, days, amount, currency, link, int(time.time())),
+        )
+
+    async def get_order(self, order_id: str) -> aiosqlite.Row | None:
+        return await self._fetchone(
+            "SELECT * FROM orders WHERE order_id = ?", (order_id,)
+        )
+
+    async def mark_order_paid(self, order_id: str) -> bool:
+        cursor = await self._execute(
+            "UPDATE orders SET status = 'paid', paid_at = ? "
+            "WHERE order_id = ? AND status != 'paid'",
+            (int(time.time()), order_id),
+        )
+        return cursor.rowcount > 0

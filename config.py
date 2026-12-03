@@ -27,6 +27,27 @@ class Settings(BaseSettings):
     referral_days: int = 3
     promo_code: str = "NUKUTA_LOX67"
 
+    nicepay_merchant_id: str = ""
+    nicepay_secret: str = ""
+    nicepay_amount: float = 0.0
+    nicepay_currency: str = "RUB"
+    nicepay_api_base: str = "https://nicepay.io"
+    nicepay_status_url: str = ""
+
+    @property
+    def nicepay_enabled(self) -> bool:
+        return bool(
+            self.nicepay_merchant_id
+            and self.nicepay_secret
+            and self.nicepay_amount > 0
+        )
+
+    @property
+    def card_price_label(self) -> str:
+        amount = self.nicepay_amount
+        text = f"{amount:.0f}" if amount == int(amount) else f"{amount:.2f}"
+        return f"{text} {self.nicepay_currency}"
+
     @property
     def admin_user_ids(self) -> set[int]:
         ids: set[int] = set()

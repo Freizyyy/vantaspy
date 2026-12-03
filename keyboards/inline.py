@@ -56,6 +56,7 @@ def subscription_menu(
     active: bool,
     price_stars: int,
     subscription_days: int,
+    card_price: str | None = None,
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(
@@ -66,6 +67,20 @@ def subscription_menu(
         ),
         callback_data="sub:pay",
     )
+    if card_price:
+        builder.button(
+            text=f"💳 Картой или СБП — {card_price}",
+            callback_data="sub:card",
+        )
+    builder.button(text="« В меню", callback_data="menu:main")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def card_payment_menu(link: str, order_id: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="💳 Перейти к оплате", url=link)
+    builder.button(text="✅ Я оплатил", callback_data=f"sub:check:{order_id}")
     builder.button(text="« В меню", callback_data="menu:main")
     builder.adjust(1)
     return builder.as_markup()

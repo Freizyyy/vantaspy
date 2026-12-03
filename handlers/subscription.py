@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import tzinfo
 
 from aiogram import Bot, F, Router
@@ -15,9 +16,11 @@ from config import Settings
 from database.db import Database
 from keyboards import inline
 from utils import formatting as fmt
+from utils import nicepay
 from utils.ui import render
 
 router = Router(name="subscription")
+logger = logging.getLogger(__name__)
 
 
 async def _subscription_view(
@@ -31,6 +34,7 @@ async def _subscription_view(
             bool(info["active"]),
             config.price_stars,
             config.subscription_days,
+            config.card_price_label if config.nicepay_enabled else None,
         ),
     )
 
@@ -60,6 +64,78 @@ async def pay(callback: CallbackQuery, bot: Bot, config: Settings) -> None:
         ],
     )
     await callback.answer()
+
+
+@router.callback_query(F.data == "sub:card")
+async def pay_by_card(callback: CallbackQuery, db: Database, config: Settings) -> None:
+    if not config.nicepay_enabled:
+        await callback.answer("Оплата картой пока не подключена", show_alert=True)
+        return
+    user_id = callback.from_user.id
+    order_id = nicepay.new_order_id(user_id)
+    try:
+        link_url = await nicepay.create_payment(config, order_id, user_id)
+    except nicepay.NicePayError as error:
+        logger.warning("NicePay create failed: %s", error)
+        await callback.answer(
+            "Не удалось создать платёж. Попробуйте позже или оплатите звёздами.",
+            show_alert=True,
+        )
+        return
+    await db.create_order(
+        order_id,
+        user_id,
+        config.subscription_days,
+        config.nicepay_amount,
+        config.nicepay_currency,
+        link_url,
+    )
+    await callback.message.answer(
+        fmt.card_payment_text(
+            config.card_price_label, config.subscription_days, order_id
+        ),
+        reply_markup=inline.card_payment_menu(link_url, order_id),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sub:check:"))
+async def check_card_payment(
+    callback: CallbackQuery, db: Database, config: Settings, tz: tzinfo
+) -> None:
+    order_id = callback.data.split(":", 2)[2]
+    order = await db.get_order(order_id)
+    if order is None or int(order["user_id"]) != callback.from_user.id:
+        await callback.answer("Заказ не найден", show_alert=True)
+        return
+    if order["status"] == "paid":
+        await callback.answer("Оплата уже зачтена", show_alert=True)
+        return
+    paid = await nicepay.check_payment(config, order_id)
+    if paid is None:
+        await callback.answer(
+            "Платёж пока не подтверждён. Если вы уже оплатили, напишите в поддержку.",
+            show_alert=True,
+        )
+        return
+    if not paid:
+        await callback.answer(
+            "Оплата ещё не поступила. Попробуйте через минуту.", show_alert=True
+        )
+        return
+    if not await db.mark_order_paid(order_id):
+        await callback.answer("Оплата уже зачтена", show_alert=True)
+        return
+    days = int(order["days"])
+    expires_at = await db.extend_subscription(callback.from_user.id, days)
+    await db.add_payment(
+        callback.from_user.id, f"nicepay:{order_id}", 0, days
+    )
+    await callback.message.answer(
+        fmt.payment_success_text(expires_at, tz),
+        reply_markup=inline.back_menu(),
+    )
+    await callback.answer("Оплата получена")
 
 
 @router.pre_checkout_query()
