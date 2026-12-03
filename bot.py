@@ -48,11 +48,17 @@ async def main() -> None:
             "DATA_KEY не задан — поля базы шифруются ключом от BOT_TOKEN. "
             "Задайте отдельный DATA_KEY в .env."
         )
-    db = Database(settings.db_path, cipher=Cipher(secret))
+    db = Database(
+        settings.db_path,
+        cipher=Cipher(secret, legacy=settings.bot_token if settings.data_key else None),
+    )
     await db.connect()
     migrated = await db.encrypt_legacy()
     if migrated:
         logger.info("Зашифровано старых сообщений: %s", migrated)
+    moved = await db.reencrypt_legacy()
+    if moved:
+        logger.info("Перешифровано сообщений с ключа токена: %s", moved)
 
     me = await bot.me()
 

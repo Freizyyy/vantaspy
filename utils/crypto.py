@@ -13,10 +13,15 @@ NONCE_SIZE = 12
 class Cipher:
     """AES-GCM для полей базы: ключ выводится из секрета в окружении."""
 
-    def __init__(self, secret: str) -> None:
+    def __init__(self, secret: str, legacy: str | None = None) -> None:
         if not secret:
             raise ValueError("Для шифрования нужен непустой секрет")
         self._key = hashlib.sha256(f"vantaspy-data:{secret}".encode()).digest()
+        self._legacy_key = (
+            hashlib.sha256(f"vantaspy-data:{legacy}".encode()).digest()
+            if legacy and legacy != secret
+            else None
+        )
 
     def encrypt(self, value: str | None) -> str | None:
         if value is None or value == "":
@@ -32,7 +37,28 @@ class Cipher:
             return value
         raw = base64.b64decode(value[len(PREFIX):])
         nonce, sealed = raw[:NONCE_SIZE], raw[NONCE_SIZE:]
+        if self._legacy_key is not None:
+            try:
+                return AESGCM(self._legacy_key).decrypt(nonce, sealed, None).decode()
+            except Exception:
+                pass
         return AESGCM(self._key).decrypt(nonce, sealed, None).decode()
+
+    @property
+    def has_legacy(self) -> bool:
+        return self._legacy_key is not None
+
+    def is_legacy(self, value: str | None) -> bool:
+        if self._legacy_key is None or not value or not value.startswith(PREFIX):
+            return False
+        raw = base64.b64decode(value[len(PREFIX):])
+        nonce, sealed = raw[:NONCE_SIZE], raw[NONCE_SIZE:]
+        try:
+            AESGCM(self._legacy_key).decrypt(nonce, sealed, None)
+            return True
+        except Exception:
+            return False
+
 
 
 def encrypt_file(path, target, secret: str) -> None:

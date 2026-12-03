@@ -579,6 +579,28 @@ class Database:
             migrated += 1
         return migrated
 
+    async def reencrypt_legacy(self) -> int:
+        if self._cipher is None or not self._cipher.has_legacy:
+            return 0
+        rows = await self._fetchall("SELECT * FROM messages")
+        migrated = 0
+        for row in rows:
+            data = dict(row)
+            changes = {}
+            for field in ENCRYPTED_MESSAGE_FIELDS:
+                value = data.get(field)
+                if self._cipher.is_legacy(value):
+                    changes[field] = self._cipher.encrypt(self._cipher.decrypt(value))
+            if not changes:
+                continue
+            sets = ", ".join(f"{field} = ?" for field in changes)
+            await self._execute(
+                f"UPDATE messages SET {sets} WHERE connection_id = ? AND chat_id = ? AND message_id = ?",
+                (*changes.values(), data["connection_id"], data["chat_id"], data["message_id"]),
+            )
+            migrated += 1
+        return migrated
+
     async def create_promo(
         self,
         code: str,
