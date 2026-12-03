@@ -56,15 +56,24 @@ def subscription_menu(
     active: bool,
     price_stars: int,
     subscription_days: int,
+) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="⭐ Продлить подписку" if active else "💳 Оплатить подписку",
+        callback_data="sub:choose",
+    )
+    builder.button(text="« В меню", callback_data="menu:main")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def payment_methods_menu(
+    price_stars: int,
     card_prices: list[tuple[str, str]] | None = None,
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(
-        text=(
-            f"⭐ Продлить на {subscription_days} дней"
-            if active
-            else f"⭐ Оплатить {price_stars} звёзд"
-        ),
+        text=f"⭐ Telegram Stars — {price_stars} звёзд",
         callback_data="sub:pay",
     )
     for code, label in card_prices or []:
@@ -72,7 +81,7 @@ def subscription_menu(
             text=f"💳 Картой или СБП — {label}",
             callback_data=f"sub:card:{code}",
         )
-    builder.button(text="« В меню", callback_data="menu:main")
+    builder.button(text="« Назад", callback_data="menu:subscription")
     builder.adjust(1)
     return builder.as_markup()
 

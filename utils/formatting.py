@@ -282,6 +282,22 @@ def promo_used_text() -> str:
     )
 
 
+def payment_choice_text(
+    price_stars: int, days: int, card_label: str | None = None
+) -> str:
+    lines = [
+        "💳 <b>Оплата подписки</b>",
+        "",
+        f"Подписка на {days} дней.",
+        "",
+        f"⭐ <b>{price_stars} звёзд</b> — Telegram Stars",
+    ]
+    if card_label:
+        lines.append(f"💳 <b>{esc(card_label)}</b> — картой или через СБП")
+    lines += ["", "<i>Выберите способ ниже.</i>"]
+    return "\n".join(lines)
+
+
 def card_payment_text(price_label: str, days: int, order_id: str) -> str:
     return (
         "💳 <b>Оплата картой или СБП</b>\n"

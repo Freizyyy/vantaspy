@@ -34,11 +34,14 @@ async def _subscription_view(
             bool(info["active"]),
             config.price_stars,
             config.subscription_days,
-            [(code, label) for code, _, label in config.card_prices]
-            if config.nicepay_enabled
-            else None,
         ),
     )
+
+
+def _card_prices(config: Settings) -> list[tuple[str, str]] | None:
+    if not config.nicepay_enabled:
+        return None
+    return [(code, label) for code, _, label in config.card_prices]
 
 
 @router.callback_query(F.data == "menu:subscription")
@@ -47,6 +50,19 @@ async def show_subscription(
 ) -> None:
     text, markup = await _subscription_view(db, callback.from_user.id, config, tz)
     await render(callback, text, markup)
+
+
+@router.callback_query(F.data == "sub:choose")
+async def choose_payment(callback: CallbackQuery, config: Settings, tz: tzinfo) -> None:
+    await render(
+        callback,
+        fmt.payment_choice_text(
+            config.price_stars,
+            config.subscription_days,
+            config.card_prices[0][2] if config.nicepay_enabled else None,
+        ),
+        inline.payment_methods_menu(config.price_stars, _card_prices(config)),
+    )
 
 
 @router.callback_query(F.data == "sub:pay")

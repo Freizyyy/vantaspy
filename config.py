@@ -23,15 +23,14 @@ class Settings(BaseSettings):
 
     trial_days: int = 3
     subscription_days: int = 30
-    price_stars: int = 100
+    price_stars: int = 200
     referral_days: int = 3
     promo_code: str = "NUKUTA_LOX67"
 
     nicepay_merchant_id: str = ""
     nicepay_secret: str = ""
-    nicepay_amount: float = 100.0
+    nicepay_amount: float = 200.0
     nicepay_currency: str = "RUB"
-    nicepay_amount_usd: float = 1.5
     nicepay_api_base: str = "https://nicepay.io"
 
     @property
@@ -55,21 +54,12 @@ class Settings(BaseSettings):
                     f"{self._price_text(self.nicepay_amount)} ₽",
                 )
             )
-        if self.nicepay_amount_usd > 0:
-            prices.append(
-                (
-                    "usd",
-                    self.nicepay_amount_usd,
-                    f"${self._price_text(self.nicepay_amount_usd)}",
-                )
-            )
         return prices
 
     def card_price(self, code: str) -> tuple[str, float, str] | None:
         for price_code, amount, label in self.card_prices:
             if price_code == code:
-                currency = "USD" if code == "usd" else self.nicepay_currency
-                return currency, amount, label
+                return self.nicepay_currency, amount, label
         return None
 
     @property
