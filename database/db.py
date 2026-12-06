@@ -107,6 +107,12 @@ CREATE TABLE IF NOT EXISTS referrals (
 );
 CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals (referrer_id);
 
+CREATE TABLE IF NOT EXISTS referral_pending (
+    invited_id  INTEGER PRIMARY KEY,
+    referrer_id INTEGER NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS subscription_reminders (
     user_id    INTEGER NOT NULL,
     kind       TEXT NOT NULL,
@@ -770,6 +776,30 @@ class Database:
         created = cursor.rowcount > 0
         await cursor.close()
         return created
+
+    async def save_pending_referral(self, invited_id: int, referrer_id: int) -> bool:
+        cursor = await self._execute(
+            """
+            INSERT OR IGNORE INTO referral_pending (invited_id, referrer_id, created_at)
+            VALUES (?, ?, ?)
+            """,
+            (invited_id, referrer_id, int(time.time())),
+        )
+        created = cursor.rowcount > 0
+        await cursor.close()
+        return created
+
+    async def pop_pending_referral(self, invited_id: int) -> int | None:
+        row = await self._fetchone(
+            "SELECT referrer_id FROM referral_pending WHERE invited_id = ?",
+            (invited_id,),
+        )
+        if row is None:
+            return None
+        await self._execute(
+            "DELETE FROM referral_pending WHERE invited_id = ?", (invited_id,)
+        )
+        return int(row["referrer_id"])
 
     async def count_referrals(self, user_id: int) -> int:
         row = await self._fetchone(

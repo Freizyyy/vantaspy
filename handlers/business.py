@@ -15,9 +15,11 @@ from aiogram.types import (
     Message,
 )
 
+from config import Settings
 from database.db import Database
 from keyboards import inline, reply
 from utils import formatting as fmt
+from utils.referral import award_referral
 from utils.media_store import MediaStore
 
 logger = logging.getLogger(__name__)
@@ -170,7 +172,13 @@ async def _send_media(
 
 
 @router.business_connection()
-async def on_business_connection(event: BusinessConnection, bot: Bot, db: Database) -> None:
+async def on_business_connection(
+    event: BusinessConnection,
+    bot: Bot,
+    db: Database,
+    config: Settings,
+    tz: tzinfo,
+) -> None:
     owner = event.user
     await db.touch_user(owner.id, owner.username, owner.full_name)
     previous = await db.get_connection(event.id)
@@ -196,6 +204,9 @@ async def on_business_connection(event: BusinessConnection, bot: Bot, db: Databa
         logger.warning(
             "Не удалось сообщить о подключении пользователю %s", owner.id, exc_info=True
         )
+    else:
+        if event.is_enabled:
+            await award_referral(bot, db, config, tz, owner.id)
 
 
 KEEP_ALWAYS = {"/keep", "/save", "/сохр"}

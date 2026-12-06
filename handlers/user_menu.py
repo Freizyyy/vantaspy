@@ -14,6 +14,7 @@ from config import Settings
 from database.db import Database
 from keyboards import inline, reply
 from utils import formatting as fmt
+from utils.referral import award_referral
 from utils.ui import (
     CONNECT_PHOTO,
     FAQ_PHOTO,
@@ -72,14 +73,11 @@ async def cmd_start(
     await db.touch_user(user.id, user.username, user.full_name)
     await db.ensure_subscription(user.id, config.trial_days)
     if is_new and payload.lower().startswith("ref") and payload[3:].isdigit():
-        await _award_referral(
-            bot,
-            db,
-            config,
-            tz,
-            invited_id=user.id,
-            referrer_id=int(payload[3:]),
-        )
+        referrer_id = int(payload[3:])
+        if referrer_id != user.id and await db.get_user(referrer_id) is not None:
+            await db.save_pending_referral(user.id, referrer_id)
+            if await db.active_connections(user.id) > 0:
+                await award_referral(bot, db, config, tz, user.id)
     text, markup = await _menu_view(db, config, user.id, bot_name)
     await message.answer(text, reply_markup=markup)
     if not await db.get_flag(f"kbd:{user.id}"):
@@ -101,29 +99,6 @@ async def reply_main_menu(
     await db.ensure_subscription(user.id, config.trial_days)
     text, markup = await _menu_view(db, config, user.id, bot_name)
     await message.answer(text, reply_markup=markup)
-
-
-async def _award_referral(
-    bot: Bot,
-    db: Database,
-    config: Settings,
-    tz: tzinfo,
-    *,
-    invited_id: int,
-    referrer_id: int,
-) -> None:
-    if referrer_id == invited_id or await db.get_user(referrer_id) is None:
-        return
-    if not await db.register_referral(invited_id, referrer_id, config.referral_days):
-        return
-    expires_at = await db.add_days(referrer_id, config.referral_days)
-    try:
-        await bot.send_message(
-            referrer_id,
-            fmt.referral_bonus_text(config.referral_days, expires_at, tz),
-        )
-    except TelegramAPIError:
-        pass
 
 
 @router.message(Command("id"))
