@@ -179,7 +179,7 @@ def settings_text(settings: Mapping[str, Any]) -> str:
         f"🗑 Удаления — <b>{state(settings['notify_deleted'])}</b>\n"
         f"✏️ Правки — <b>{state(settings['notify_edited'])}</b>\n"
         f"👤 Мои сообщения — <b>{state(settings['log_own'])}</b>\n"
-        f"🔖 Команда сохранения — <b>/{esc(settings.get('save_command') or 'keep')}</b>\n"
+        f"🔖 Команда сохранения — <b>/{esc(settings['save_command'] or 'keep')}</b>\n"
         "\n"
         "<blockquote>«Мои сообщения» — уведомления о том, что вы сами удалили "
         "или изменили. Обычно это лишнее, поэтому по умолчанию выключено.</blockquote>"
